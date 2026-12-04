@@ -1,4 +1,5 @@
 import React from "react";
+import { toast } from "react-toastify";
 import { ButtonNegative } from "@/components/ui/ButtonNegative";
 import { HorarioDocenteCompleto } from "@/components/Horarios/HorarioDocenteCompleto";
 import { useHorarioAsignadoDocente } from "@/hooks/useHorarioAsignadoDocente";
@@ -6,6 +7,36 @@ import { Button } from "@/components/ui/Button";
 import { useHourSessions } from "@/hooks/useHourSessions";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { Tabla } from "@/components/ui/Tabla";
+import { DIAS } from "@/constants/dias";
+
+const describirHorario = (horario) => {
+  const bloquesPorDia = new Map(
+    [...DIAS, "DOMINGO"].map((dia) => [dia, []]),
+  );
+
+  for (const { dia, hora_ini, hora_fin } of horario) {
+    const diaNormalizado = dia.toLocaleUpperCase("es-PE");
+    if (!bloquesPorDia.has(diaNormalizado)) {
+      bloquesPorDia.set(diaNormalizado, []);
+    }
+    bloquesPorDia.get(diaNormalizado).push({ hora_ini, hora_fin });
+  }
+
+  return [...bloquesPorDia]
+    .filter(([, bloques]) => bloques.length > 0)
+    .map(([dia, bloques]) => ({
+      dia: dia.charAt(0) + dia.slice(1).toLocaleLowerCase("es-PE"),
+      horas:
+        bloques
+          .sort(
+            (a, b) =>
+              a.hora_ini.localeCompare(b.hora_ini) ||
+              a.hora_fin.localeCompare(b.hora_fin),
+          )
+          .map(({ hora_ini, hora_fin }) => `de ${hora_ini} a ${hora_fin}`)
+          .join(", ") + " horas",
+    }));
+};
 
 const esEnlaceValido = (url) => {
   if (!url) return false;
@@ -29,6 +60,20 @@ export const HorarioCompleto = ({
   const [estadoEliminar, setEstadoEliminar] = React.useState(false);
   const [claseAEliminar, setClaseAEliminar] = React.useState(null);
   const { horasIni, horasFin } = useHourSessions();
+  const horarioDescrito = describirHorario(horario ?? []);
+
+  const copiarHorario = async () => {
+    const texto = horarioDescrito
+      .map(({ dia, horas }) => `• ${dia}: ${horas}`)
+      .join("\n");
+
+    try {
+      await navigator.clipboard.writeText(texto);
+      toast.success("Horario copiado");
+    } catch {
+      toast.error("No se pudo copiar. Puedes seleccionar el texto y copiarlo manualmente.");
+    }
+  };
   const clasesConEnlaces = React.useMemo(() => {
     const clases = new Map();
 
@@ -107,6 +152,36 @@ export const HorarioCompleto = ({
             horasIni={horasIni}
             horasFin={horasFin}
           />
+
+          <section
+            aria-labelledby="horario-descrito-titulo"
+            className="w-full max-w-5xl rounded-lg border border-gray-200 bg-white p-4 shadow-sm sm:p-6"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2
+                id="horario-descrito-titulo"
+                className="text-xl font-bold text-[#78211E]"
+              >
+                Horario descrito
+              </h2>
+              {horarioDescrito.length > 0 && (
+                <Button type="button" onClick={copiarHorario}>
+                  Copiar horario
+                </Button>
+              )}
+            </div>
+            {horarioDescrito.length > 0 ? (
+              <ul className="mt-4 list-disc space-y-2 pl-5 text-gray-700">
+                {horarioDescrito.map(({ dia, horas }) => (
+                  <li key={dia}>
+                    <strong>{dia}:</strong> {horas}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-3 text-gray-600">No hay bloques asignados.</p>
+            )}
+          </section>
 
           {mostrarEnlacesClases && (
             <div className="w-full max-w-5xl">
