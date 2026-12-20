@@ -13,7 +13,7 @@ async (page, h) => {
   check(await h.dialog().getByRole('button',{name:'Descartar',exact:true}).isEnabled(),'Descarte disponible tras cierre');
   await h.dialog().getByRole('button',{name:'Descartar',exact:true}).click();
   await select(4);await h.observations(4,'Borrador de parte que será anulado');
-  await h.openEditor(4,'initial');await h.dialog().getByLabel('Seleccionar captura PNG',{exact:true}).setInputFiles('/tmp/opencode/cepr-captura-prueba.png');
+  await h.openEditor(4,'initial');await h.dialog().getByLabel('Seleccionar captura',{exact:true}).setInputFiles('/tmp/opencode/cepr-captura-prueba.png');
   await h.dialog().getByText('Preparada, sin asociar',{exact:true}).waitFor();await h.closeEditor();
   const admin=await page.context().browser().newContext();
   try{

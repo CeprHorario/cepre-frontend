@@ -52,7 +52,7 @@ async (page, h) => {
   check(stated.classState==='T'&&stated.editDeadline===original.editDeadline,'Estado administrativo separado sin reabrir');
   await h.openEditor(1,'final'); await dialog().getByLabel('Motivo de esta operación').fill('Asociar captura extraordinaria motivada');
   const uploadResponse = page.waitForResponse(r => r.url().endsWith('/records/1/corrections/upload') && r.request().method() === 'POST');
-  await dialog().getByLabel('Seleccionar captura PNG',{exact:true}).setInputFiles('/tmp/opencode/cepr-captura-prueba.png');
+  await dialog().getByLabel('Seleccionar captura',{exact:true}).setInputFiles('/tmp/opencode/cepr-captura-prueba.png');
   await dialog().getByText('Preparada, sin asociar',{exact:true}).waitFor();
   const association = page.waitForResponse(r => r.url().endsWith('/records/1/corrections/captures/final') && r.request().method() === 'POST');
   await dialog().getByRole('button',{name:'Guardar',exact:true}).click();

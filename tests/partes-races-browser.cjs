@@ -25,7 +25,7 @@ async (page, h) => {
   // Retraso de red en el navegador: la subida real termina mientras la asociación se aborta.
   await page.route('**/class-session-files/records/5',async route=>{await new Promise(resolve=>setTimeout(resolve,800));await route.continue();});
   await page.route('**/class-session-files/records/5/captures/initial',route=>route.abort());
-  await dialog().getByLabel('Seleccionar captura PNG',{exact:true}).setInputFiles('/tmp/opencode/cepr-captura-prueba.png');
+  await dialog().getByLabel('Seleccionar captura',{exact:true}).setInputFiles('/tmp/opencode/cepr-captura-prueba.png');
   await dialog().getByText('Preparada, sin asociar',{exact:true}).waitFor();await dialog().getByRole('button',{name:'Guardar',exact:true}).click();
   await page.waitForTimeout(2000);
   await page.unroute('**/class-session-files/records/5/captures/initial');

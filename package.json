@@ -9,6 +9,7 @@
     "typecheck": "tsc",
     "test:availability": "node --experimental-strip-types --test tests/availability.test.mjs",
     "test:partes": "node --experimental-strip-types --test tests/partes.test.mjs",
+    "test:capturas": "node --experimental-strip-types --test tests/captureImage.test.mjs",
     "test:partes:browser": "node tests/run-partes-browser.mjs",
     "test:modernizacion:browser": "node tests/run-modernizacion-browser.mjs",
     "test:modernizacion:states": "node tests/run-modernizacion-browser.mjs states",

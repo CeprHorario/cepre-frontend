@@ -78,7 +78,7 @@ async (page, h) => {
   results.push('Registro explícito: horas de minuto, dictado, titular y efectivos, versión y cierre');
 
   await h.openEditor(1,'initial');
-  await dialog().getByLabel('Seleccionar captura PNG',{exact:true}).setInputFiles(png);
+  await dialog().getByLabel('Seleccionar captura',{exact:true}).setInputFiles(png);
   await dialog().getByText('Preparada, sin asociar', {exact:true}).waitFor();
   check((await record(1)).initialFileId === null, 'Preparar no sube ni asocia');
   await screenshot('subida-sin-asociar');
@@ -116,7 +116,7 @@ async (page, h) => {
   await h.closeEditor();
   results.push('Concurrencia:409 real, comparación y borrador conservado sin reintento');
 
-  await h.openEditor(1,'final'); await dialog().getByLabel('Seleccionar captura PNG',{exact:true}).setInputFiles(png);
+  await h.openEditor(1,'final'); await dialog().getByLabel('Seleccionar captura',{exact:true}).setInputFiles(png);
   await dialog().getByText('Preparada, sin asociar',{exact:true}).waitFor();
   await page.route('**/class-session-files/records/1/captures/final',async route=>{await control('close?process=a&recordId=1');await route.continue();});
   const lateResponse = page.waitForResponse(r => r.url().endsWith('/captures/final') && r.request().method() === 'POST');

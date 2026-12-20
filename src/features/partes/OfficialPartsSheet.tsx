@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { editorDraft, limaTime, toDraft, monitorDisplayName } from './model';
 import type { ClassState, PartEditor, PartRecord, PartsViewProps, Slot } from './types';
 import type { PartObservation } from './ObservationsEditor';
+import { CAPTURE_ACCEPT, toCapturePng } from './captureImage';
 import './official-parts.css';
 
 const states: { code: ClassState | ''; label: string; icon: typeof FiCheck }[] = [
@@ -83,19 +84,14 @@ function CaptureEditor({ p, slot, onZoom }: { p: PartsViewProps; slot: Slot; onZ
   const prepare = async (file?: File) => {
     if (!file || !p.writable || p.busy) return;
     try {
-      if (file.size > 10 * 1024 * 1024 || !file.name.toLowerCase().endsWith('.png') || (file.type && file.type !== 'image/png')) throw new Error('Selecciona un PNG de hasta 10 MiB.');
-      const signature = new Uint8Array(await file.slice(0, 8).arrayBuffer());
-      if (signature.join(',') !== '137,80,78,71,13,10,26,10') throw new Error('El archivo no tiene firma PNG.');
-      const bitmap = await createImageBitmap(file);
-      const valid = bitmap.width <= 4096 && bitmap.height <= 4096; bitmap.close();
-      if (!valid) throw new Error('La imagen debe tener como máximo 4096 px por eje.');
-      p.onPrepareCapture(slot, file); setError('');
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo decodificar el PNG.'); }
+      // Se decide por el contenido, no por la extensión: un JPG renombrado a .png también sirve.
+      p.onPrepareCapture(slot, await toCapturePng(file)); setError('');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo leer la imagen.'); }
   };
   return <div>
     <div className={`part-capture-stage ${dragging ? 'dragover' : ''}`} onDragOver={event => { event.preventDefault(); if (p.writable) setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); void prepare(event.dataTransfer.files[0]); }}>
-      {image ? <><img src={image} alt="Captura preparada" /><div className="part-stage-actions">{!local?.file && fileId && <button className="part-icon-button" aria-label="Ampliar captura" onClick={() => onZoom(fileId)}><FiMaximize /></button>}<button className="part-icon-button" aria-label="Quitar captura del borrador" disabled={!p.writable || p.busy} onClick={() => p.onPrepareCapture(slot, null)}><FiTrash2 /></button><button className="part-icon-button" aria-label="Elegir otra captura" disabled={!p.writable || p.busy} onClick={() => input.current?.click()}><FiEdit2 /></button></div></> : <button className="part-dropzone" disabled={!p.writable || p.busy} onClick={() => input.current?.click()}><span><FiArrowUp /></span><strong>Arrastra una captura aquí</strong><span>o haz clic para elegir un PNG</span><small>Hasta 10 MiB · 4096 px por eje</small></button>}
-      <input ref={input} type="file" accept="image/png,.png" className="sr-only" aria-label="Seleccionar captura PNG" disabled={!p.writable || p.busy} onChange={event => { void prepare(event.target.files?.[0]); event.target.value = ''; }} />
+      {image ? <><img src={image} alt="Captura preparada" /><div className="part-stage-actions">{!local?.file && fileId && <button className="part-icon-button" aria-label="Ampliar captura" onClick={() => onZoom(fileId)}><FiMaximize /></button>}<button className="part-icon-button" aria-label="Quitar captura del borrador" disabled={!p.writable || p.busy} onClick={() => p.onPrepareCapture(slot, null)}><FiTrash2 /></button><button className="part-icon-button" aria-label="Elegir otra captura" disabled={!p.writable || p.busy} onClick={() => input.current?.click()}><FiEdit2 /></button></div></> : <button className="part-dropzone" disabled={!p.writable || p.busy} onClick={() => input.current?.click()}><span><FiArrowUp /></span><strong>Arrastra una captura aquí</strong><span>o haz clic para elegir una imagen</span><small>PNG, JPG o WebP · se guarda como PNG · 4096 px por eje</small></button>}
+      <input ref={input} type="file" accept={CAPTURE_ACCEPT} className="sr-only" aria-label="Seleccionar captura" disabled={!p.writable || p.busy} onChange={event => { void prepare(event.target.files?.[0]); event.target.value = ''; }} />
     </div>
     <div className="part-capture-meta"><span className={`part-capture-status ${local?.remove ? 'removing' : local?.file ? 'pending' : fileId ? 'associated' : 'empty'}`}>{local?.remove ? 'Se quitará al guardar' : local?.file ? p.pendingFiles[slot] ? 'Subida, sin asociar' : 'Preparada, sin asociar' : fileId ? 'Asociada' : 'Sin captura'}</span><span>{local?.file?.name ?? ''}</span></div>
     {error && <p role="alert" className="part-editor-error">{error}</p>}
