@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { editorDraft, limaTime, toDraft, monitorDisplayName } from './model';
 import type { ClassState, PartEditor, PartRecord, PartsViewProps, Slot } from './types';
 import type { PartObservation } from './ObservationsEditor';
-import { CAPTURE_ACCEPT, toCapturePng } from './captureImage';
+import { CAPTURE_ACCEPT, captureFileFromClipboard, toCaptureImage } from './captureImage';
 import './official-parts.css';
 
 const states: { code: ClassState | ''; label: string; icon: typeof FiCheck }[] = [
@@ -85,12 +85,26 @@ function CaptureEditor({ p, slot, onZoom }: { p: PartsViewProps; slot: Slot; onZ
     if (!file || !p.writable || p.busy) return;
     try {
       // Se decide por el contenido, no por la extensión: un JPG renombrado a .png también sirve.
-      p.onPrepareCapture(slot, await toCapturePng(file)); setError('');
+      // Se convierte a WebP antes de subir.
+      p.onPrepareCapture(slot, await toCaptureImage(file)); setError('');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo leer la imagen.'); }
   };
+  const prepareRef = useRef(prepare);
+  prepareRef.current = prepare;
+  // Ctrl+V con el editor abierto: Impr Pant, Win+Shift+S o «Copiar imagen» del navegador.
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const file = captureFileFromClipboard(event.clipboardData);
+      if (!file) return;
+      event.preventDefault();
+      void prepareRef.current(file);
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, []);
   return <div>
     <div className={`part-capture-stage ${dragging ? 'dragover' : ''}`} onDragOver={event => { event.preventDefault(); if (p.writable) setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); void prepare(event.dataTransfer.files[0]); }}>
-      {image ? <><img src={image} alt="Captura preparada" /><div className="part-stage-actions">{!local?.file && fileId && <button className="part-icon-button" aria-label="Ampliar captura" onClick={() => onZoom(fileId)}><FiMaximize /></button>}<button className="part-icon-button" aria-label="Quitar captura del borrador" disabled={!p.writable || p.busy} onClick={() => p.onPrepareCapture(slot, null)}><FiTrash2 /></button><button className="part-icon-button" aria-label="Elegir otra captura" disabled={!p.writable || p.busy} onClick={() => input.current?.click()}><FiEdit2 /></button></div></> : <button className="part-dropzone" disabled={!p.writable || p.busy} onClick={() => input.current?.click()}><span><FiArrowUp /></span><strong>Arrastra una captura aquí</strong><span>o haz clic para elegir una imagen</span><small>PNG, JPG o WebP · se guarda como PNG · 4096 px por eje</small></button>}
+      {image ? <><img src={image} alt="Captura preparada" /><div className="part-stage-actions">{!local?.file && fileId && <button className="part-icon-button" aria-label="Ampliar captura" onClick={() => onZoom(fileId)}><FiMaximize /></button>}<button className="part-icon-button" aria-label="Quitar captura del borrador" disabled={!p.writable || p.busy} onClick={() => p.onPrepareCapture(slot, null)}><FiTrash2 /></button><button className="part-icon-button" aria-label="Elegir otra captura" disabled={!p.writable || p.busy} onClick={() => input.current?.click()}><FiEdit2 /></button></div></> : <button className="part-dropzone" disabled={!p.writable || p.busy} onClick={() => input.current?.click()}><span><FiArrowUp /></span><strong>Arrastra una captura aquí</strong><span>o haz clic para elegir una imagen, o pégala con Ctrl+V</span><small>Cualquier imagen menos GIF · se guarda como WebP · 4096 px por eje</small></button>}
       <input ref={input} type="file" accept={CAPTURE_ACCEPT} className="sr-only" aria-label="Seleccionar captura" disabled={!p.writable || p.busy} onChange={event => { void prepare(event.target.files?.[0]); event.target.value = ''; }} />
     </div>
     <div className="part-capture-meta"><span className={`part-capture-status ${local?.remove ? 'removing' : local?.file ? 'pending' : fileId ? 'associated' : 'empty'}`}>{local?.remove ? 'Se quitará al guardar' : local?.file ? p.pendingFiles[slot] ? 'Subida, sin asociar' : 'Preparada, sin asociar' : fileId ? 'Asociada' : 'Sin captura'}</span><span>{local?.file?.name ?? ''}</span></div>

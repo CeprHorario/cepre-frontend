@@ -354,7 +354,7 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
       let saved: PartRecord;
       if (capture.remove) saved = await service.detach(base.id, slot, base.version, reason);
       else {
-        if (!capture.file) throw new Error('Selecciona una captura PNG.');
+        if (!capture.file) throw new Error('Selecciona una captura.');
         let uploaded = state.pendingFiles[slot];
         if (!uploaded) {
           uploaded = await service.upload(base.id, capture.file, role === 'administrador', reason);
