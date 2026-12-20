@@ -1,8 +1,8 @@
 import {PartEmergencyDialog} from './PartEmergencyDialog';
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { FiAlertTriangle, FiArrowUp, FiCalendar, FiCheck, FiClock, FiEdit2, FiGrid, FiImage, FiInfo, FiMaximize, FiMoreHorizontal, FiPlus, FiRepeat, FiTrash2, FiUser, FiUsers, FiUserX, FiX } from 'react-icons/fi';
+import { FiAlertTriangle, FiArrowUp, FiCalendar, FiCheck, FiClock, FiEdit2, FiGrid, FiImage, FiInfo, FiMaximize, FiMoreHorizontal, FiPlus, FiRepeat, FiTrash2, FiUser, FiUsers, FiUserX } from 'react-icons/fi';
 import { Dialog } from '@/components/ui/Overlay';
-import { Button } from '@/components/ui/Button';
+import { Button, ButtonLink } from '@/components/ui/Button';
 import { editorDraft, limaTime, toDraft, monitorDisplayName } from './model';
 import type { ClassState, PartEditor, PartRecord, PartsViewProps, Slot } from './types';
 import type { PartObservation } from './ObservationsEditor';
@@ -43,27 +43,27 @@ function NotesComposer({ value, disabled, onChange, entry, setEntry }: { value: 
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const confirm = () => {
-    if (!entry || entry.description.trim().length < 3 || (entry.target === 'STUDENT' && (!entry.firstName?.trim() || !entry.lastName?.trim()))) { setError('Completa la descripción y los nombres y apellidos del alumno.'); return; }
+    if (!entry || entry.description.trim().length < 3) { setError('Escribe al menos 3 caracteres en la descripción.'); return; }
+    if (entry.target === 'STUDENT' && (!entry.firstName?.trim() || !entry.lastName?.trim())) { setError('Completa los nombres y apellidos del alumno.'); return; }
     onChange(value.some(note => note.id === entry.id) ? value.map(note => note.id === entry.id ? entry : note) : [...value, entry]);
     setEntry(null); setError(''); setFeedback('Observación lista para guardar.');
   };
   return <div className="part-notes-editor">
-    <div className="part-notes-toolbar"><span>{value.length} observaciones</span><small>Recientes primero</small><button className="part-icon-button" aria-label="Añadir observación" disabled={disabled || value.length >= 20} onClick={() => { setEntry({ id: crypto.randomUUID(), target: 'TEACHER', description: '' }); setError(''); }}><FiPlus /></button></div>
+    <div className="part-notes-toolbar"><span>{value.length} de 20 observaciones</span><Button size="sm" variant="secondary" disabled={disabled || !!entry || value.length >= 20} onClick={() => { setEntry({ id: crypto.randomUUID(), target: 'TEACHER', description: '' }); setError(''); setFeedback(''); }}><FiPlus />Añadir observación</Button></div>
     {entry && <fieldset className="part-composer" disabled={disabled}>
       <legend className="sr-only">Compositor de observación</legend>
       <div className="part-type-switch">{(['TEACHER', 'STUDENT', 'CLASSROOM'] as const).map(target => { const Icon = noteIcons[target]; return <label key={target}><input type="radio" name="part-note-type" checked={entry.target === target} onChange={() => setEntry({ ...entry, target })} /><span><Icon />{noteLabels[target]}</span></label>; })}</div>
       {entry.target === 'STUDENT' && <div className="part-student-names"><label>Nombres<input value={entry.firstName ?? ''} maxLength={128} onChange={event => setEntry({ ...entry, firstName: event.target.value })} /></label><label>Apellidos<input value={entry.lastName ?? ''} maxLength={128} onChange={event => setEntry({ ...entry, lastName: event.target.value })} /></label></div>}
       <label className="sr-only" htmlFor="part-note-description">Descripción de la observación</label><textarea id="part-note-description" maxLength={2000} value={entry.description} onChange={event => setEntry({ ...entry, description: event.target.value })} />
       {error && <p role="alert">{error}</p>}
-      <div className="part-composer-actions"><button className="part-icon-button" aria-label="Cancelar composición" onClick={() => setEntry(null)}><FiX /></button><button className="part-icon-button primary" aria-label="Confirmar observación en el borrador" onClick={confirm}><FiCheck /></button></div>
+      <div className="part-composer-actions"><Button size="sm" variant="secondary" onClick={() => setEntry(null)}>Cancelar</Button><Button size="sm" className="primary" aria-label="Confirmar observación en el borrador" onClick={confirm}><FiCheck />Confirmar observación</Button></div>
     </fieldset>}
     <div className="part-notes-list">{[...value].sort((a,b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).map(note => { const Icon = noteIcons[note.target]; return <article key={note.id} className="part-note-card">
       <span className={`part-note-type ${note.target.toLowerCase()}`}><Icon /></span><div className="part-note-copy"><div><strong>{note.target === 'STUDENT' ? `${note.firstName ?? ''} ${note.lastName ?? ''}` : noteLabels[note.target]}</strong><time>{noteTime(note)}</time></div><p>{note.description}</p></div>
-      <div className="part-note-actions"><button className="part-icon-button" aria-label="Editar observación" disabled={disabled} onClick={() => { setEntry({ ...note }); setError(''); }}><FiEdit2 /></button><button className="part-icon-button" aria-label="Quitar observación del borrador" disabled={disabled} onClick={() => { onChange(value.filter(item => item.id !== note.id)); setFeedback('Observación quitada del borrador. Guarda para aplicar.'); }}><FiTrash2 /></button></div>
+      <div className="part-note-actions"><button className="part-icon-button" aria-label="Editar observación" disabled={disabled || !!entry} onClick={() => { setEntry({ ...note }); setError(''); setFeedback(''); }}><FiEdit2 /></button><button className="part-icon-button" aria-label="Quitar observación del borrador" disabled={disabled || !!entry} onClick={() => { onChange(value.filter(item => item.id !== note.id)); setFeedback('Observación quitada del borrador. Guarda para aplicar.'); }}><FiTrash2 /></button></div>
     </article>; })}{!value.length && <p className="part-notes-empty">Sin observaciones</p>}</div>
     {feedback && <p className="part-local-feedback" role="status">{feedback}</p>}
-    {entry && <p className="part-local-feedback">Confirma o cancela el compositor antes de guardar las observaciones del bloque.</p>}
-    <input type="hidden" data-composer-pending={Boolean(entry)} />
+    <p className="part-local-feedback">Confirma cada observación antes de añadir otra. Al terminar, pulsa Guardar para registrar todas las del bloque.</p>
   </div>;
 }
 
@@ -103,6 +103,7 @@ function CaptureEditor({ p, slot, onZoom }: { p: PartsViewProps; slot: Slot; onZ
     return () => document.removeEventListener('paste', onPaste);
   }, []);
   return <div>
+    {p.writable && <p className="mb-2 text-sm">Pega una captura con Ctrl + V o ⌘ + V{image ? ' para reemplazar la actual' : ''}.</p>}
     <div className={`part-capture-stage ${dragging ? 'dragover' : ''}`} onDragOver={event => { event.preventDefault(); if (p.writable) setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); void prepare(event.dataTransfer.files[0]); }}>
       {image ? <><img src={image} alt="Captura preparada" /><div className="part-stage-actions">{!local?.file && fileId && <button className="part-icon-button" aria-label="Ampliar captura" onClick={() => onZoom(fileId)}><FiMaximize /></button>}<button className="part-icon-button" aria-label="Quitar captura del borrador" disabled={!p.writable || p.busy} onClick={() => p.onPrepareCapture(slot, null)}><FiTrash2 /></button><button className="part-icon-button" aria-label="Elegir otra captura" disabled={!p.writable || p.busy} onClick={() => input.current?.click()}><FiEdit2 /></button></div></> : <button className="part-dropzone" disabled={!p.writable || p.busy} onClick={() => input.current?.click()}><span><FiArrowUp /></span><strong>Arrastra una captura aquí</strong><span>o haz clic para elegir una imagen, o pégala con Ctrl+V</span><small>Cualquier imagen menos GIF · se guarda como WebP · 4096 px por eje</small></button>}
       <input ref={input} type="file" accept={CAPTURE_ACCEPT} className="sr-only" aria-label="Seleccionar captura" disabled={!p.writable || p.busy} onChange={event => { void prepare(event.target.files?.[0]); event.target.value = ''; }} />
@@ -161,7 +162,9 @@ export function OfficialPartsSheet({ p, onMore, onFollowup, onTools }: { p: Part
   const selectedState = states.find(state => state.code === draft?.classState);
   const coverage = row?.coverages.find(item => item.kind === 'TEACHER' && ['PENDING', 'AUTHORIZED'].includes(item.status));
   return <div className="official-parts">
-    <div className="part-heading"><h1>Parte diario</h1><div className="part-heading-status"><span className="part-status-stack">{!!pending && <span className="part-alert-chip" aria-label={`${pending} partes pendientes`}><FiAlertTriangle />{pending}</span>}<time className="part-now-chip"><i />{new Intl.DateTimeFormat('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit', hour12: false }).format(p.serverNow)}<small>Lima</small></time></span><button className="part-icon-button" aria-label="Más opciones de Partes" onClick={onTools}><FiMoreHorizontal /></button></div></div>
+    <div className="part-heading"><h1>Parte diario</h1><div className="part-heading-status">
+      {p.role === 'supervisor' && <ButtonLink size="sm" variant="secondary" to="/supervisor/solicitudes">Ver solicitudes</ButtonLink>}
+      <span className="part-status-stack">{!!pending && <span className="part-alert-chip" aria-label={`${pending} partes pendientes`}><FiAlertTriangle />{pending}</span>}<time className="part-now-chip"><i />{new Intl.DateTimeFormat('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit', hour12: false }).format(p.serverNow)}<small>Lima</small></time></span><button className="part-icon-button" aria-label="Más opciones de Partes" onClick={onTools}><FiMoreHorizontal /></button></div></div>
     <div className="part-context-bar">
       <label className="part-context-item date"><span className="part-context-icon"><FiCalendar /></span><b>{dateLabel.charAt(0).toUpperCase()+dateLabel.slice(1)}</b><input type="date" aria-label="Fecha de la jornada" value={day} disabled={p.busy} onChange={event => p.onSheet({ date: event.target.value, classId: sheet?.selection.classId ?? undefined, shiftId: sheet?.selection.shiftId ?? undefined })} /></label>
       <label className="part-context-item room"><span className="part-context-icon"><FiGrid /></span>{(sheet?.options.classes.length ?? 0) > 1 ? <select aria-label="Aula de la jornada" value={sheet?.selection.classId ?? ''} disabled={p.busy} onChange={event => { const clas = sheet?.options.classes.find(item => item.id === event.target.value); p.onSheet({ date: sheet!.selection.date, classId: clas?.id, shiftId: clas?.shiftId }); }}>{sheet?.options.classes.map(clas => <option key={clas.id} value={clas.id}>{clas.name}</option>)}</select> : <b>{sheet?.options.classes.find(clas => clas.id === sheet.selection.classId)?.name ?? first?.snapshot.className ?? 'Sin aula'}</b>}</label>
@@ -197,7 +200,7 @@ export function OfficialPartsSheet({ p, onMore, onFollowup, onTools }: { p: Part
       </div></div>
     </div>
     <div className="part-board-foot"><span>Línea de tiempo · horas de Lima</span></div>
-    <Dialog className="parts-editor" open={!!editor && !!row} onClose={close} title={editor === 'hours' ? 'Hora real' : editor === 'state' ? 'Estado' : editor === 'observations' ? 'Observaciones' : `Captura de ${editor === 'initial' ? 'inicio' : 'fin'}`} description={row ? `${row.snapshot.course ?? 'Clase'} · ${row.period}º bloque · ${limaTime(row.scheduledStart)} – ${limaTime(row.scheduledEnd)}` : undefined} footer={<><Button variant="secondary" disabled={p.busy} onClick={() => { if (activeEditor) p.onDiscardEditor(activeEditor); else if (editor) p.onDiscardCapture(editor as Slot); close(); }}>Descartar</Button><Button disabled={p.busy || !p.writable || p.conflict || !(changed || captureChanged) || (p.requiresReason && (draft?.reason.trim().length ?? 0) < 3) || (editor === 'hours' && !validHours)} onClick={async () => { if (document.querySelector('.parts-editor [data-composer-pending="true"]')) return; const ok = activeEditor ? await p.onSave(activeEditor) : await p.onSaveCapture(editor as Slot); if (ok) close(); }}>Guardar</Button></>}>
+    <Dialog className="parts-editor" open={!!editor && !!row} onClose={close} title={editor === 'hours' ? 'Hora real' : editor === 'state' ? 'Estado' : editor === 'observations' ? 'Observaciones' : `Captura de ${editor === 'initial' ? 'inicio' : 'fin'}`} description={row ? `${row.snapshot.course ?? 'Clase'} · ${row.period}º bloque · ${limaTime(row.scheduledStart)} – ${limaTime(row.scheduledEnd)}` : undefined} footer={<><Button variant="secondary" disabled={p.busy} onClick={() => { if (activeEditor) p.onDiscardEditor(activeEditor); else if (editor) p.onDiscardCapture(editor as Slot); close(); }}>Descartar</Button><Button disabled={p.busy || !p.writable || p.conflict || !(changed || captureChanged) || (editor === 'observations' && !!p.noteComposer) || (p.requiresReason && (draft?.reason.trim().length ?? 0) < 3) || (editor === 'hours' && !validHours)} onClick={async () => { const ok = activeEditor ? await p.onSave(activeEditor) : await p.onSaveCapture(editor as Slot); if (ok) close(); }}>Guardar</Button></>}>
       {p.error && <p className="part-editor-error" role="alert">{p.error}</p>}
       {row && draft && <fieldset className="part-editor-body" disabled={p.busy || !p.writable}>
         {editor === 'hours' && <><div className="part-time-grid">{(['actualStart','actualEnd'] as const).map((field,i)=><label key={field}>{i===0?'Inicio':'Fin'}<select value={draft[field]} onChange={event=>p.onDraft({[field]:event.target.value})}><option value="">Sin registrar</option>{blockTimeOptions(row).map(time=><option key={time} value={time}>{time}</option>)}</select></label>)}</div><p className="part-scheduled-line"><FiClock />Programado: {limaTime(row.scheduledStart)} – {limaTime(row.scheduledEnd)} · descanso permitido: {row.timingPolicy?.breakMinutes??5} min</p>{!validHours && <p role="alert" className="part-editor-error">El fin no puede ser anterior al inicio.</p>}</>}
