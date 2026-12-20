@@ -13,27 +13,56 @@ interface Planning {
 }
 const display=(date:string)=>new Intl.DateTimeFormat('es-PE',{timeZone:'America/Lima',dateStyle:'short'}).format(new Date(date+'T12:00:00Z'));
 
-export function WeeklyPartsPlanner({context}:{context:PartContext}) {
+export function WeeklyPartsPlanner({ context, onConfigure }: { context: PartContext; onConfigure: () => void }) {
   const cache=useQueryClient();
-  const key=['parts-week-plan',context.accountId,context.process];
+  const scope = ['parts', context.accountId, context.process];
+  const key = [...scope, 'week-plan'];
   const headers={'X-Class-Session-Context':context.process,'X-Class-Session-Account':context.accountId};
   const query=useQuery({queryKey:key,queryFn:async({signal})=>(await api.get<Planning>('/class-session-records/weeks/planning',{headers,signal})).data,retry:false,refetchInterval:30000});
   const [generating,setGenerating]=useState(false),[error,setError]=useState('');
+  const [configurationRequired, setConfigurationRequired] = useState(false);
+  const [generatedCount, setGeneratedCount] = useState<number | null>(null);
   async function generate() {
-    setError('');setGenerating(true);
-    try {await api.post('/class-session-records/weeks/generate',{}, {headers});await query.refetch();await cache.invalidateQueries({queryKey:['parts',context.accountId,context.process]});}
+    setError('');
+    setGeneratedCount(null);
+    setGenerating(true);
+    try {
+      const { data } = await api.post<{ created: number; alreadyGenerated: boolean; days: unknown[] }>(
+        '/class-session-records/weeks/generate', {}, { headers },
+      );
+      // The server returns no days when the operational period does not allow generation.
+      if (!data.alreadyGenerated && data.days.length === 0) {
+        setConfigurationRequired(true);
+        return;
+      }
+      if (!data.alreadyGenerated) setGeneratedCount(data.created);
+      await cache.invalidateQueries({ queryKey: scope });
+    }
     catch(e){setError(apiErrorMessage(e));}finally{setGenerating(false);}
   }
   return <section aria-label="Planificación semanal de partes" className="mx-auto mt-5 w-[calc(100%-2rem)] max-w-[1232px] overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
     <div className="flex items-center gap-3 border-b border-line bg-marino-50 px-5 py-4"><FiCalendar className="text-xl text-guinda-700"/><div><h2 className="font-display font-bold text-marino-900">Planificación semanal</h2><p className="text-xs text-ink-500">Una jornada de la próxima semana puede dictarse el domingo previo.</p></div></div>
     <div className="space-y-4 p-5">
+      <Button variant="secondary" onClick={onConfigure}>Configuración operativa</Button>
       {(error||query.error)&&<div role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error||apiErrorMessage(query.error)} <Button size="sm" variant="secondary" onClick={()=>void query.refetch()}>Actualizar planificación</Button></div>}
       {query.isPending&&<p role="status">Cargando planificación…</p>}
+      {generatedCount !== null && <p role="status">{generatedCount === 0
+        ? 'No hay bloques programados pendientes para las fechas habilitadas de esta semana.'
+        : `Partes creados: ${generatedCount}. Selecciona un salón para abrir sus jornadas.`}</p>}
       {query.data&&<><div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm"><strong>Semana actual:</strong> {display(query.data.current.from)} — {display(query.data.current.to)} <span className="ml-2 rounded-full bg-marino-50 px-2 py-1 text-xs">{query.data.current.generated?'Partes generados':'Por generar'}</span></p>{!query.data.current.generated&&<Button disabled={generating} onClick={()=>void generate()}>{generating?'Generando…':'Generar semana actual'}</Button>}</div>
       {query.data.current.advancedWeekday!==null&&<p className="rounded-xl bg-amber-50 p-3 text-sm">Esta semana incluye una jornada adelantada al domingo {display(query.data.current.sunday)}. Cada parte conserva su fecha académica.</p>}
       <WeekAdvanceForm key={`${context.process}:${query.data.next.from}:${query.data.next.version}`} data={query.data} headers={headers} onSaved={data=>{cache.setQueryData(key,data);}}/>
       </>}
     </div>
+    <Dialog open={configurationRequired} onClose={() => setConfigurationRequired(false)}
+      title="No se generaron partes" size="sm"
+      description="La generación está deshabilitada o la semana no coincide con el período operativo."
+      footer={<>
+        <Button variant="secondary" onClick={() => setConfigurationRequired(false)}>Volver</Button>
+        <Button onClick={() => { setConfigurationRequired(false); onConfigure(); }}>Abrir configuración</Button>
+      </>}>
+      <p className="text-sm">Habilita la generación y guarda un rango de fechas que incluya la jornada que quieres generar. Luego vuelve a pulsar «Generar semana actual».</p>
+    </Dialog>
   </section>;
 }
 

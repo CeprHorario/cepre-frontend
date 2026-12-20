@@ -299,7 +299,7 @@ function History({ p }: { p: PartsViewProps }) {
   </div>;
 }
 
-function OperationDialog({ p }: { p: PartsViewProps }) {
+export function OperationDialog({ p }: { p: PartsViewProps }) {
   const op = p.operation;
   if (!op || p.role === "monitor" || (p.role === "supervisor" && !['replacement','resolve'].includes(op.action))) return null;
   const record = p.selected;

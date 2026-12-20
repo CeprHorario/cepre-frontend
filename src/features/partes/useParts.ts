@@ -488,6 +488,7 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
       if (op.action === "configuration") {
         if (!config.data || state.configVersion === null) throw new Error("La configuración no está disponible.");
         await service.operation("configuration", configPayload({ ...config.data, version: state.configVersion }, op), "patch");
+        await Promise.all([config.refetch(), client.invalidateQueries({ queryKey: [...scope, "week-plan"] })]);
       } else if (op.action === "cancel" || op.action === "restore") {
         // ponytail: no API masiva para anular/restaurar; operaciones separadas, progreso explícito y sin reintentos.
         for (const target of state.operationTargets) {
@@ -518,7 +519,7 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
       }
       setState(s => ({ ...s, operation: null, operationBase: null, targets: [], operationTargets: [] })); setOperationOpen(false);
       if (state.id && op.action !== "configuration") await acceptRecord(true); else await refresh();
-      setNotice("Operación registrada. Autorización y ejecución se mantienen separadas; no cambió el cierre original.");
+      setNotice(op.action === "configuration" ? "Configuración operativa guardada." : "Operación registrada. Autorización y ejecución se mantienen separadas; no cambió el cierre original.");
     }),
     onFollowup: open => { if (!busy) setState(s => ({ ...s, followupOpen: open })); },
     onFollowupCreate: text => run(async () => {
