@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { documentLabel, noticeOpensRequests, replacementNoticesChanged } from '../src/features/operations/coverageReview.ts';
 import { coverageDecision } from '../src/features/operations/requestForm.ts';
+import { incidenceEventLabel } from '../src/features/incidencias/eventLabels.ts';
 import { candidateLabel, noteTargets } from '../src/features/partes/model.ts';
 
 test('aprobar no exige motivo; rechazar sí, y ambos conservan la versión leída', () => {
@@ -26,8 +27,13 @@ test('el aviso de reemplazo lleva al admin y al titular a Solicitudes; los demá
 test('el candidato sin disponibilidad cargada se ofrece marcado', () => {
   const person = { name: 'Ana', email: 'ana@test.invalid' };
   assert.equal(candidateLabel(person), 'Ana · ana@test.invalid');
-  assert.equal(candidateLabel({ ...person, name: '', availabilityRegistered: true }), 'ana@test.invalid');
-  assert.equal(candidateLabel({ ...person, availabilityRegistered: false }), 'Ana · ana@test.invalid · disponibilidad sin registrar');
+  assert.equal(candidateLabel({ ...person, name: '', availability: 'COVERS' }), 'ana@test.invalid');
+  assert.equal(candidateLabel({ ...person, availability: 'UNREGISTERED' }), 'Ana · ana@test.invalid · disponibilidad sin registrar');
+  assert.equal(candidateLabel({ ...person, availability: 'OUTSIDE' }), 'Ana · ana@test.invalid · fuera de su disponibilidad registrada');
+});
+test('el historial de la incidencia se lee en español y no oculta códigos nuevos', () => {
+  assert.equal(incidenceEventLabel('NO_TEACHER_CORRECTED'), 'El parte ya no figura sin docente');
+  assert.equal(incidenceEventLabel('OTRO'), 'OTRO');
 });
 test('la observación solo distingue titular y reemplazante cuando hay reemplazo', () => {
   const base = { titularTeacherId: 'a', effectiveTeacherId: null, coverages: [] };

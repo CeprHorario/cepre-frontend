@@ -173,9 +173,13 @@ export function validateRange(from: string, to: string) {
   const span = Date.parse(to) - Date.parse(from);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || !Number.isFinite(span) || span < 0 || span > 93 * 86400000) throw new Error("El rango debe ser válido y no superar 93 días.");
 }
-/** Sin disponibilidad cargada no se sabe si puede: se ofrece, pero marcado. */
-export function candidateLabel(person: { name: string; email: string; availabilityRegistered?: boolean }) {
-  return `${person.name ? `${person.name} · ` : ''}${person.email}${person.availabilityRegistered === false ? ' · disponibilidad sin registrar' : ''}`;
+/** Quien no cubre el bloque con su disponibilidad se ofrece marcado (OUTSIDE solo llega en jornada adelantada). */
+export function availabilityNote(availability?: string) {
+  return availability === 'UNREGISTERED' ? 'disponibilidad sin registrar' : availability === 'OUTSIDE' ? 'fuera de su disponibilidad registrada' : '';
+}
+export function candidateLabel(person: { name: string; email: string; availability?: string }) {
+  const note = availabilityNote(person.availability);
+  return `${person.name ? `${person.name} · ` : ''}${person.email}${note && ` · ${note}`}`;
 }
 
 /** Con reemplazante, la observación distingue a quién se refiere: cada una va al historial de su docente. */

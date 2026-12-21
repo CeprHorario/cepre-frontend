@@ -31,7 +31,7 @@ before(async () => {
 });
 after(() => browser?.close());
 const mount = (people, fail = '') => page.evaluate(([people, fail]) => { Object.assign(window, { people, fail, reads: [] }); window.mount(); }, [people, fail]);
-const ana = { id: '1', name: 'Ana Libre', email: 'ana@test.invalid', availabilityRegistered: true }, luis = { id: '2', name: 'Luis Nuevo', email: 'luis@test.invalid', availabilityRegistered: false };
+const ana = { id: '1', name: 'Ana Libre', email: 'ana@test.invalid', availability: 'COVERS' }, luis = { id: '2', name: 'Luis Nuevo', email: 'luis@test.invalid', availability: 'UNREGISTERED' };
 const select = () => page.getByLabel('Docente reemplazante');
 
 test('carga sola la lista del bloque y elegir entrega el correo', async () => {

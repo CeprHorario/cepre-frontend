@@ -60,7 +60,9 @@ Cuando un reemplazo de docente se registra en el parte sin solicitud previa, apr
 
 El reemplazante se elige de una lista, no se escribe el correo. `GET /class-session-records/:id/people` devuelve los docentes activos del curso, sin el titular, sin cruces de horario ni otro reemplazo a esa hora y con disponibilidad que cubra el bloque; `recordIds` exige lo mismo en todos los bloques de una emergencia. Al guardar se valida con la misma regla.
 
-Un docente sin ninguna disponibilidad cargada en el proceso no se descarta: aparece al final como «disponibilidad sin registrar» y se valida por curso y cruces. En cuanto registra alguna franja, solo se ofrece en lo que cubren sus franjas. Esto vale para los reemplazos (parte y solicitudes); la asignación semanal de docentes sigue exigiendo disponibilidad registrada.
+Un docente sin ninguna disponibilidad cargada en el proceso no se descarta: aparece al final como «disponibilidad sin registrar» y se valida por curso y cruces. En cuanto registra alguna franja, solo se ofrece en lo que cubren sus franjas. En una jornada adelantada la disponibilidad solo ordena: primero quienes cubren el bloque en el día académico, luego quienes no registraron y al final quienes registraron otras franjas; lo único que descarta es el curso o un cruce. Esto vale para los reemplazos (parte y solicitudes); la asignación semanal de docentes sigue exigiendo disponibilidad registrada.
+
+- **SD.** Marcar «Sin docente» abre siempre una incidencia grave (la gravedad va en el título) a quien debía dictar: el reemplazante con cobertura activa o, si no hay, el titular. Una solicitud en trámite no la evita, pero se anota. Hay una por docente, salón y jornada, con un solo aviso a administración y supervisión. Corregir el estado agrega un evento; administración la resuelve.
 
 `GET /operations/coverage-review` (solo administración) lista los reemplazos por aprobar y los aprobados sin documento. La decisión usa `POST /class-session-records/replacements/:id/resolve` con la versión del parte.
 

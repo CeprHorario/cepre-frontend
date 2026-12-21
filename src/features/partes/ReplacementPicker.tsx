@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiErrorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthProvider';
 import { useDebounced } from '@/lib/useDebounced';
-import { candidateLabel } from './model';
+import { availabilityNote, candidateLabel } from './model';
 import { createPartsApi } from './service';
 import type { PartRecord, Person } from './types';
 
@@ -28,7 +28,7 @@ export function ReplacementPicker({ record, process, value, disabled, onChange }
     </select></label>
     {list.isError ? <p role="alert">No se pudieron cargar los docentes. {apiErrorMessage(list.error)}</p>
       : list.data && <p role="status">{total ? `${total} ${total === 1 ? 'docente libre' : 'docentes libres'} en este bloque.` : term ? 'Ningún docente libre coincide con la búsqueda.' : 'No hay docentes de este curso libres en este bloque.'}</p>}
-    {picked?.availabilityRegistered === false && <p>Este docente todavía no registró su disponibilidad. No tiene cruces de horario, pero confirma que puede asistir.</p>}
+    {picked && availabilityNote(picked.availability) && <p>{picked.availability === 'OUTSIDE' ? 'Este bloque está fuera de la disponibilidad que registró.' : 'Este docente todavía no registró su disponibilidad.'} No tiene cruces de horario, pero confirma que puede asistir.</p>}
     {total > 25 && <p><button type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button> Página {page} <button type="button" disabled={page * 25 >= total} onClick={() => setPage(page + 1)}>Siguiente</button></p>}
   </div>;
 }

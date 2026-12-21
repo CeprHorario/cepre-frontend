@@ -7,7 +7,7 @@ export type PartEditor = 'hours' | 'state' | 'observations';
 export interface CaptureDraft { file: File | null; remove: boolean }
 export type ClassState = 'N' | 'T' | 'SD' | 'RN' | 'RE';
 export type PersonKind = "TEACHER" | "MONITOR";
-export interface Person { id: string; name: string; email: string; availabilityRegistered?: boolean }
+export interface Person { id: string; name: string; email: string; availability?: 'COVERS' | 'UNREGISTERED' | 'OUTSIDE' }
 export interface Actor { id: string; origin: string; email: string; role: string; schema: string }
 export interface Snapshot { className: string; area?: string; shift?: string; course?: string; teacher?: Person | null; monitor?: Person | null }
 export interface Coverage {
