@@ -5,12 +5,14 @@ import axios from "axios";
 import { apiErrorMessage } from "@/api/client";
 import { CatalogApi, ClassesApi } from "@/api/services";
 import { useAuth } from "@/auth/AuthProvider";
-import { academicDate, configPayload, editorDraft, editorFields, editStartsAt, limaDate, operationDraft, ordinaryWritable, requireReason, toDraft, updatePayload, validateRange } from "./model";
+import { toast } from "react-toastify";
+import { academicDate, CANCEL_TARGETS_REQUIRED, configErrors, configPayload, consecutiveBlocks, editorDraft, editorFields, editStartsAt, grantExpiryError, limaDate, limaStamp, operationDraft, operationTargetsFor, ordinaryWritable, requireReason, reviewCommentError, savedStateNotice, toDraft, updatePayload, validateRange } from "./model";
 import { createPartsApi } from "./service";
 import type { PartObservation } from './ObservationsEditor';
 import type { AuditEvent, CaptureDraft, JournalFilters, MonitorJournalsProps, MonitorObservation, OperationDraft, PartAlert, PartContext, PartFilters, PartJournal, PartRecord, PartRole, PartWorkspace, PartWorkspaceRow, PartsViewProps, RecordDraft, ReviewDraft, Slot, UploadedCapture } from "./types";
 
 const blankReview = (): ReviewDraft => ({ result: "CONFORMING", comments: "", confirmed: false });
+type MessageScope = "record" | "operation" | "global";
 export interface Workspace {
   journal: PartJournal | null; journalFilters: JournalFilters;
   inFlight: boolean;
@@ -55,8 +57,14 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
     if (!client.getQueryState(workspaceKey)) return;
     client.setQueryData<Workspace>(workspaceKey, previous => update(previous ?? freshWorkspace(role)));
   }, [client, workspaceKey, role]);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  // H08/H21: cada mensaje recuerda su contexto. Los de una operación solo se ven en su diálogo
+  // y los de un parte solo mientras ese parte siga abierto.
+  const [errorState, setErrorState] = useState<{ text: string; scope: MessageScope }>({ text: "", scope: "global" });
+  const [noticeState, setNoticeState] = useState<{ text: string; scope: MessageScope; recordId: number | null }>({ text: "", scope: "global", recordId: null });
+  const runScope = useRef<MessageScope>("record");
+  const setError = useCallback((text: string, scope?: MessageScope) => setErrorState({ text, scope: scope ?? (running.current ? runScope.current : "global") }), []);
+  const setNotice = useCallback((text: string, scope?: MessageScope) => setNoticeState({ text, scope: scope ?? (running.current ? runScope.current : "global"), recordId: client.getQueryData<Workspace>(workspaceKey)?.id ?? null }), [client, workspaceKey]);
+  const clearMessages = useCallback(() => { setErrorState({ text: "", scope: "global" }); setNoticeState({ text: "", scope: "global", recordId: null }); }, []);
   const [operationOpen, setOperationOpen] = useState(false);
   const [historyPage, setHistoryPage] = useState(1);
   const [showHistory, setShowHistory] = useState(false);
@@ -82,7 +90,7 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
   useEffect(() => { const timer = window.setInterval(() => setClock(performance.now()), 1000); return () => clearInterval(timer); }, []);
   useEffect(() => {
     if (blocker.state === "blocked") { setError("Hay cambios u operaciones pendientes. Guarda o descarta explícitamente antes de salir."); blocker.reset(); }
-  }, [blocker]);
+  }, [blocker, setError]);
   useEffect(() => {
     alive.current = true;
     const urls = imageUrls.current, requests = imageRequests.current;
@@ -131,7 +139,11 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
 
   const rows = (sheetMode ? sheet.data?.rows ?? [] : list.data?.data ?? []) as PartRecord[];
   const sheetRow = sheet.data?.rows.find(row => row.id === state.id) ?? null;
-  const selected = sheetRow ?? (detail.data?.id === state.id ? detail.data : null) ?? (state.base?.id === state.id ? state.base : null);
+  const detailed = detail.data?.id === state.id && (!sheetRow || detail.data.version >= sheetRow.version) ? detail.data : null;
+  const selected = detailed ?? sheetRow ?? (state.base?.id === state.id ? state.base : null);
+  const operationTargets = state.operation?.action === "replacement" && state.operation.scope === "CONSECUTIVE" && state.operationBase
+    ? consecutiveBlocks(rows, state.operationBase, state.operation.kind)
+    : state.operationTargets;
   const policy = (sheetRow as PartWorkspaceRow | null)?.policy ?? detail.data?.policy;
   // Un reloj de render anterior a la última sincronización no debe retroceder la hora del servidor.
   const now = serverClock.current.server + Math.max(0, clock - serverClock.current.local);
@@ -146,7 +158,7 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
   const followup = useQuery({ ...queryOptions, queryKey: [...scope, "followup", followupParams, followupPage], enabled: enabled && state.followupOpen && Boolean(followupParams), queryFn: ({ signal }) => service.followup({ ...followupParams!, page: followupPage }, signal) });
 
   useEffect(() => {
-    const record = (detail.data?.id === state.id ? detail.data : null) ?? sheetRow;
+    const record = detailed ?? sheetRow;
     if (!record || record.id !== state.id || busy) return;
     setState(previous => {
       if (!previous.base || previous.base.id !== record.id) return { ...previous, base: record, draft: toDraft(record), conflict: false };
@@ -155,7 +167,7 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
       if (hasDraft || previous.reviewDirty || previous.operation || previous.noteComposer || Object.keys(previous.pendingFiles).length || Object.keys(previous.captureDrafts??{}).length) return previous.conflict ? previous : { ...previous, conflict: true };
       return { ...previous, base: record, draft: toDraft(record), conflict: false };
     });
-  }, [detail.data, sheetRow, state.id, busy, setState]);
+  }, [detailed, sheetRow, state.id, busy, setState]);
 
   // Un monitor con una sola jornada no necesita el listado previo: la selección viene de A.
   useEffect(() => {
@@ -239,9 +251,9 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
   useEffect(() => { if (contextFailure) onContextChanged(); }, [contextFailure, onContextChanged]);
 
   const refresh = async () => { await client.invalidateQueries({ queryKey: [...scope, "sheet"] }); await client.invalidateQueries({ queryKey: [...scope, "list"] }); await client.invalidateQueries({ queryKey: [...scope, "followup"] }); };
-  const run = async (work: () => Promise<void>) => {
+  const run = async (work: () => Promise<void>, scope: MessageScope = "record") => {
     if (running.current || busy || !enabled) return false;
-    running.current = true; setState(s => ({ ...s, inFlight: true })); setError(""); setNotice("");
+    running.current = true; runScope.current = scope; setState(s => ({ ...s, inFlight: true })); clearMessages();
     try { await work(); return true; }
     catch (cause) {
       if (!alive.current) return false;
@@ -262,7 +274,8 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
   };
   const canLeave = () => {
     if (running.current || pending) { setError("Hay un borrador, revisión, operación o subida pendiente. Guarda, asocia o descarta explícitamente antes de cambiar de parte o filtros."); return false; }
-    setError(""); return true;
+    // Cambiar de parte, jornada o filtros retira los avisos de la acción anterior (H08).
+    clearMessages(); return true;
   };
   const requireRecord = () => {
     if (!state.base || !selected || state.base.id !== state.id) throw new Error("Carga primero el detalle del parte.");
@@ -281,12 +294,11 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
   };
   const reloadRecord = async (): Promise<PartRecord | null> => {
     if (!state.id) return null;
+    if (state.detail) return (await detail.refetch({ throwOnError: true })).data ?? null;
     const fresh = await sheet.refetch();
     const row = fresh.data?.rows.find(item => item.id === state.id);
     if (row) return row;
-    const current = await service.detail(state.id);
-    if (state.detail) client.setQueryData([...scope, "detail", state.id], current);
-    return current;
+    return service.detail(state.id);
   };
   const acceptRecord = async (clearDraft: boolean) => {
     const current = await reloadRecord();
@@ -314,7 +326,7 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
     },
     onOpenJournal: journal => {
       if (!canLeave()) return;
-      setState(s => ({ ...s, journal, showJournals: false, sheetFilters: { date: journal.date, classId: journal.classId, shiftId: journal.shiftId }, filters: { from: journal.date, to: journal.date, classId: journal.classId, shiftId: journal.shiftId, page: 1, limit: 100 }, id: null, base: null, draft: null, detail: false }));
+      setState(s => ({ ...s, journal, showJournals: false, sheetFilters: { date: journal.date, classId: journal.classId, shiftId: journal.shiftId }, filters: { from: journal.date, to: journal.date, classId: journal.classId, shiftId: journal.shiftId, page: 1, limit: 100 }, id: null, base: null, draft: null, detail: false, targets: [] }));
     },
     onCloseJournal: () => {
       if (canLeave()) setState(s => ({ ...s, showJournals: true, id: null, base: null, draft: null, detail: false }));
@@ -325,12 +337,16 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
     },
     onSheet: selection => {
       if (!canLeave()) return;
-      setState(s => ({ ...s, journal: null, showJournals: false, sheetFilters: selection, filters: { ...s.filters, from: selection.date, to: selection.date, classId: selection.classId, shiftId: selection.shiftId, page: 1, limit: 100 }, id: null, base: null, draft: null, detail: false, conflict: false }));
+      setState(s => ({ ...s, journal: null, showJournals: false, sheetFilters: selection, filters: { ...s.filters, from: selection.date, to: selection.date, classId: selection.classId, shiftId: selection.shiftId, page: 1, limit: 100 }, id: null, base: null, draft: null, detail: false, conflict: false, targets: [] }));
     },
     role, process: context.process, filters: state.filters, rows, total: sheetMode ? rows.length : list.data?.total ?? 0,
     editableRecordIds: rows.filter(row => enabled && !row.deletedAt && ((row as PartWorkspaceRow).policy?.canEdit ?? (role === 'administrador' || (role === 'monitor' && ordinaryWritable(row, context.accountId, now))))).map(row => row.id),
     incompleteRecordIds: rows.filter(row => !row.deletedAt && row.completeness === 'INCOMPLETE' && now >= Date.parse(row.scheduledEnd)).map(row => row.id),
-    loading: sheet.isFetching || list.isFetching || (state.detail && detail.isLoading), busy, error: error || (failure ? apiErrorMessage(failure, failure instanceof Error ? failure.message : undefined) : ""), notice,
+    loading: sheet.isFetching || list.isFetching || (state.detail && detail.isLoading), busy,
+    error: (errorState.scope === "operation" ? "" : errorState.text) || (failure ? apiErrorMessage(failure, failure instanceof Error ? failure.message : undefined) : ""),
+    notice: noticeState.scope === "operation" || (noticeState.scope === "record" && noticeState.recordId !== state.id) ? "" : noticeState.text,
+    operationError: errorState.scope === "operation" ? errorState.text : "",
+    operationNotice: noticeState.scope === "operation" ? noticeState.text : "",
     selected, base: state.base, draft: state.draft, dirty, conflict: state.conflict, unavailable, writable,
     requiresReason,
     sheet: sheet.data ?? null,
@@ -380,11 +396,11 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
       setNotice('Nota privada actualizada.');
     }),
     showJournals: state.showJournals,
-    writeLimit: selected ? selected.deletedAt ? "Parte anulado; restaura antes de corregir evidencias." : role === "administrador" ? "Corrección extraordinaria con motivo; conserva el cierre original." : policy?.grant ? `Habilitación vigente hasta ${new Date(policy.grant.expiresAt).toLocaleString("es-PE", { timeZone: "America/Lima" })} (Lima); cada guardado exige motivo. El cierre original no cambia.` : now < editStartsAt(selected) ? "Edición aún no habilitada. El primer bloque abre 5 minutos antes del turno; los siguientes, al comenzar." : writable ? `Edición disponible. Cierre original: ${new Date(selected.editDeadline).toLocaleString("es-PE", { timeZone: "America/Lima" })} (Lima).` : "Edición cerrada: solo administración puede corregir el parte con un motivo. El cierre es 90 minutos después del último bloque del turno." : "",
+    writeLimit: selected ? selected.deletedAt ? "Parte anulado; restaura antes de corregir evidencias." : role === "administrador" ? "Corrección extraordinaria con motivo; conserva el cierre original." : policy?.grant ? `Habilitación vigente hasta ${limaStamp(policy.grant.expiresAt)} (Lima); cada guardado exige motivo. El cierre original no cambia.` : now < editStartsAt(selected) ? "Edición aún no habilitada. El primer bloque abre 5 minutos antes del turno; los siguientes, al comenzar." : writable ? `Edición disponible. Cierre original: ${limaStamp(selected.editDeadline)} (Lima).` : "Edición cerrada: solo administración puede corregir el parte con un motivo. El cierre es 90 minutos después del último bloque del turno." : "",
     review: state.review, reviewDirty: state.reviewDirty, pendingFiles: state.pendingFiles, images,
     history: (history.data ?? []) as AuditEvent[], historyPage, historyLoading: history.isFetching,
     alerts: (alerts.data ?? []) as PartAlert[], alertsPage, config: config.data ?? null,
-    operation: state.operation, operationOpen, selectedIds: (state.operation ? state.operationTargets : state.targets).map(r => r.id),
+    operation: state.operation, operationOpen, selectedIds: (state.operation ? operationTargets : state.targets).map(r => r.id),
     people: people.data?.data ?? [], peopleTotal: people.data?.total ?? 0, peopleLoading: people.isFetching,
     peoplePage: peopleParams.page, peopleSearch: peopleParams.search, peopleKind: peopleParams.kind,
     classrooms: classrooms.data ?? [], classroomsLoading: classrooms.isFetching, onRefreshClassrooms: () => { void classrooms.refetch(); }, periods: periods.data ?? [], report: report.data ?? null, summary: summary.data ?? null, reportOpen,
@@ -393,7 +409,7 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
       try { validateRange(filters.from, filters.to); setState(s => ({ ...s, filters, sheetFilters: null, id: null, base: null, draft: null, detail: false })); setReportOpen(false); }
       catch (cause) { setError((cause as Error).message); }
     },
-    onRefresh: () => { if (state.showJournals) void journals.refetch(); else void sheet.refetch(); },
+    onRefresh: () => { if (state.showJournals) void journals.refetch(); else { void sheet.refetch(); if (state.detail) void detail.refetch(); } },
     onSelect: (id, withDetail = false) => { const needsDetail = withDetail || !sheetMode; if (id === state.id && state.detail === needsDetail) return; if (id !== state.id && !canLeave()) return; setState(s => ({ ...s, id, base: id === s.id ? s.base : null, draft: id === s.id ? s.draft : null, detail: needsDetail, conflict: id === s.id ? s.conflict : false, review: blankReview(), reviewDirty: false })); setShowHistory(false); setHistoryPage(1); },
     onDraft: patch => { if (!busy && writable && !state.operation) setState(s => ({ ...s, draft: s.draft ? { ...s.draft, ...patch, ...(patch.classState && patch.classState !== "RN" && patch.classState !== "RE" ? { replacementEmail: "" } : {}), ...(patch.classState === "SD" ? {actualStart:"",actualEnd:""} : {}) } : null })); },
     onSave: editor => run(async () => {
@@ -405,7 +421,9 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
       if (proposing) setState(s => ({ ...s, proposalOperation: operation }));
       const saved = await service.update(base.id, updatePayload(base, draft, role === "administrador", requiresReason, operation.id), role === "administrador");
       await applySaved(saved, true, editor ? editorFields[editor] : ['effectiveTeacherId','effectiveMonitorId']);
-      setNotice(saved.observationWarning ?? (proposing ? "Propuesta registrada como pendiente. Solo administración autoriza el reemplazo; no confirma el dictado." : "Cambios guardados."));
+      // H01: si el servidor registró otro estado (p. ej. T por el inicio real), se explica.
+      const stateNotice = proposing ? "" : savedStateNotice(draft.classState, saved);
+      setNotice([saved.observationWarning, stateNotice || (proposing ? "Propuesta registrada como pendiente. Solo administración autoriza el reemplazo; no confirma el dictado." : "Cambios guardados.")].filter(Boolean).join(" "));
     }),
     onDiscard: () => void run(async () => {
       let removed = false;
@@ -430,8 +448,12 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
     onReview: patch => { if (!busy && role === "supervisor") setState(s => ({ ...s, review: { ...s.review, ...patch }, reviewDirty: true })); },
     onSubmitReview: () => void run(async () => {
       const base = requireRecord(); if (role !== "supervisor" || !state.review.confirmed) throw new Error("Confirma explícitamente la revisión de esta versión.");
+      const invalid = reviewCommentError(state.review.result, state.review.comments);
+      if (invalid) throw new Error(invalid);
       await service.operation(`${base.id}/reviews`, { expectedVersion: base.version, ...state.review });
-      setState(s => ({ ...s, review: blankReview(), reviewDirty: false })); await refresh(); setNotice("Revisión registrada para esta versión.");
+      setState(s => ({ ...s, review: blankReview(), reviewDirty: false }));
+      await Promise.all([refresh(), client.invalidateQueries({ queryKey: [...scope, "detail", base.id] })]);
+      toast.success(`Revisión registrada para el parte #${base.id}.`, { role: "status" });
     }),
     onDiscardReview: () => { if (!busy) setState(s => ({ ...s, review: blankReview(), reviewDirty: false })); },
     onUpload: (slot, file) => void run(async () => {
@@ -471,15 +493,19 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
       if (role !== "administrador" && !(role==="supervisor"&&action==="replacement")) return;
       if (state.operation) { if (state.operation.action === action) setOperationOpen(true); else setError("Continúa o descarta la operación pendiente antes de iniciar otra."); return; }
       if (dirty) { setError("Guarda o descarta los cambios del registro antes de iniciar una operación."); return; }
-      if (action !== "configuration" && !state.base && !((action === "cancel" || action === "restore") && state.targets.length)) { setError("Selecciona primero un parte."); return; }
+      // H07: anular y restaurar nunca caen en el parte abierto; exigen destinos marcados.
+      if ((action === "cancel" || action === "restore") && !state.targets.length) { setError(CANCEL_TARGETS_REQUIRED); return; }
+      if (action !== "configuration" && action !== "cancel" && action !== "restore" && !state.base) { setError("Selecciona primero un parte."); return; }
       const record = selected ?? state.base;
       const draft = operationDraft(action, record, config.data ?? null);
-      setState(s => ({ ...s, operation: draft, operationBase: record, operationTargets: s.targets.length ? [...s.targets] : record ? [record] : [], configVersion: config.data?.version ?? null }));
-      setOperationOpen(true); setError("");
+      if (action === "replacement") setPeopleParams({ kind: draft.kind, search: "", page: 1 });
+      setState(s => ({ ...s, operation: draft, operationBase: record, operationTargets: operationTargetsFor(action, s.targets, record), configVersion: config.data?.version ?? null }));
+      // H08: el diálogo nuevo no hereda avisos de operaciones anteriores.
+      clearMessages(); setOperationOpen(true);
     },
     onOperationDraft: patch => { if (!busy) setState(s => ({ ...s, operation: s.operation ? { ...s.operation, ...patch, operationId: crypto.randomUUID() } : null })); },
-    onCloseOperation: () => { if (!busy) setOperationOpen(false); },
-    onDiscardOperation: () => { if (!busy) { setState(s => ({ ...s, operation: null, operationBase: null })); setOperationOpen(false); } },
+    onCloseOperation: () => { if (!busy) { setOperationOpen(false); if (errorState.scope === "operation") setErrorState({ text: "", scope: "global" }); if (noticeState.scope === "operation") setNoticeState({ text: "", scope: "global", recordId: null }); } },
+    onDiscardOperation: () => { if (!busy) { setState(s => ({ ...s, operation: null, operationBase: null })); setOperationOpen(false); clearMessages(); } },
     onSubmitOperation: () => void run(async () => {
       const op = state.operation, base = state.operationBase;
       if (!op || state.conflict) throw new Error("Carga y revisa primero la operación."); requireReason(op.reason);
@@ -487,6 +513,8 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
       const reason = op.reason.trim(), expectedVersion = base?.version;
       if (op.action === "configuration") {
         if (!config.data || state.configVersion === null) throw new Error("La configuración no está disponible.");
+        const invalid = configErrors(op);
+        if (invalid.startsOn || invalid.endsOn) throw new Error(invalid.endsOn ?? invalid.startsOn);
         await service.operation("configuration", configPayload({ ...config.data, version: state.configVersion }, op), "patch");
         await Promise.all([config.refetch(), client.invalidateQueries({ queryKey: [...scope, "week-plan"] })]);
       } else if (op.action === "cancel" || op.action === "restore") {
@@ -500,27 +528,32 @@ export function useParts(context: PartContext, role: PartRole, onContextChanged:
       } else {
         if (!base) throw new Error("Selecciona primero un parte.");
         if (op.action === "replacement") {
-          if (!op.personId) throw new Error("Selecciona la persona reemplazante.");
-          let coverageTargets=state.operationTargets;
-          if(op.scope==='CONSECUTIVE'){
-            const candidates=rows.filter(r=>r.date===base.date&&r.classId===base.classId&&r.shiftId===base.shiftId&&(op.kind==='MONITOR'||r.courseId===base.courseId)).sort((a,b)=>a.period-b.period);
-            const center=candidates.findIndex(r=>r.id===base.id);let first=center,last=center;
-            while(first>0&&candidates[first-1].period===candidates[first].period-1)first--;
-            while(last+1<candidates.length&&candidates[last+1].period===candidates[last].period+1)last++;
-            coverageTargets=candidates.slice(first,last+1);
-          }
-          await service.operation("replacements", { operationId: op.operationId, targets: coverageTargets.map(r => ({ recordId: r.id, expectedVersion: r.version })), kind: op.kind, personId: op.personId, mode: op.mode, reason });
+          if (people.isFetching || peopleParams.kind !== op.kind || !people.data?.data.some(person => person.id === op.personId))
+            throw new Error("Selecciona a una persona disponible en el catálogo.");
+          await service.operation("replacements", { operationId: op.operationId, targets: operationTargets.map(r => ({ recordId: r.id, expectedVersion: r.version })), kind: op.kind, personId: op.personId, mode: op.mode, reason });
         } else if (op.action === "resolve") await service.operation(`replacements/${Number(op.coverageId)}/resolve`, { expectedVersion, status: op.status, reason });
         else if (op.action === "grant") {
-          if (!op.accountId || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(op.expiresAt)) throw new Error("Define un vencimiento válido en Lima.");
+          if (!op.accountId || !op.expiresAt) throw new Error("Define la cuenta y un vencimiento en hora de Lima.");
+          const invalid = grantExpiryError(op.expiresAt, now);
+          if (invalid) throw new Error(invalid);
           await service.operation(`${base.id}/grants`, { expectedVersion, accountId: op.accountId, expiresAt: `${op.expiresAt}:00-05:00`, reason });
         } else if (op.action === "revoke") await service.operation(`grants/${Number(op.grantId)}/revoke`, { expectedVersion, reason });
         else if (op.action === "recovery") await service.operation("recoveries", { originalRecordId: base.id, classId: op.classId, hourSessionId: Number(op.hourSessionId), date: academicDate(op.date), reason });
       }
       setState(s => ({ ...s, operation: null, operationBase: null, targets: [], operationTargets: [] })); setOperationOpen(false);
-      if (state.id && op.action !== "configuration") await acceptRecord(true); else await refresh();
-      setNotice(op.action === "configuration" ? "Configuración operativa guardada." : "Operación registrada. Autorización y ejecución se mantienen separadas; no cambió el cierre original.");
-    }),
+      try {
+        if (state.id && op.action !== "configuration") await acceptRecord(true); else await refresh();
+      } catch {
+        setError("La operación se guardó, pero no se pudo actualizar la jornada. Actualízala antes de continuar.", "global");
+      }
+      const done = op.action === "configuration" ? "Configuración operativa guardada."
+        : op.action === "cancel" || op.action === "restore" ? `${op.action === "cancel" ? "Anulación" : "Restauración"} registrada para ${state.operationTargets.length === 1 ? "1 parte" : `${state.operationTargets.length} partes`}.`
+        : op.action === "grant" ? "Edición temporal habilitada. El cierre original no cambió."
+        : op.action === "revoke" ? "Habilitación revocada."
+        : "Operación registrada. Autorización y ejecución se mantienen separadas; no cambió el cierre original.";
+      // Tras cerrar el diálogo, la confirmación queda con el parte (o global), no en la próxima operación.
+      setNotice(done, op.action === "configuration" || op.action === "cancel" || op.action === "restore" ? "global" : "record");
+    }, "operation"),
     onFollowup: open => { if (!busy) setState(s => ({ ...s, followupOpen: open })); },
     onFollowupCreate: text => run(async () => {
       if (!followupParams) throw new Error("Selecciona una jornada con monitor registrado.");

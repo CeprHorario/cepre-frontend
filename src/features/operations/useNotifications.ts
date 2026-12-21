@@ -2,7 +2,9 @@ import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useNotificationInbox } from './useNotificationInbox';
-import type { PartWorkspace } from '@/features/partes/types';
+import { notificationKeys } from './notificationQueries';
+import { replacementNoticesChanged } from './coverageReview';
+import type { PartRecord, PartWorkspace } from '@/features/partes/types';
 import type { Notification, OperationsContext, Page } from './useOperations';
 
 /** One stream in the application header; the bell and Partes consume its cache. */
@@ -23,17 +25,25 @@ export function useNotifications() {
       if (!active || !valid(ctx)) return;
       const old = current.current;
       if (old && old.process !== ctx.process) {
-        cache.removeQueries({ queryKey: ['notifications', account, role, old.process] });
+        cache.removeQueries({ queryKey: notificationKeys.list(account, role, old.process) });
         void cache.invalidateQueries({ queryKey: ['parts-context'] });
         void cache.invalidateQueries({ queryKey: ['operations-context'] });
       }
-      current.current = ctx; cache.setQueryData(['notification-context',account,role],ctx);
-      cache.setQueryData(['notifications', account, role, ctx.process], data);
+      const listKey = notificationKeys.list(account, role, ctx.process);
+      const previous = old?.process === ctx.process ? cache.getQueryData<Page<Notification>>(listKey)?.data : undefined;
+      current.current = ctx; cache.setQueryData(notificationKeys.context(account, role), ctx);
+      cache.setQueryData(listKey, data);
+      // Otra sesión de administración pudo aprobar o rechazar una cobertura: refresca solo el panel de Solicitudes.
+      if (replacementNoticesChanged(previous, data.data)) void cache.invalidateQueries({ queryKey: ['operations', ctx.accountId, ctx.role, ctx.process, 'coverage-review'] });
     };
     const refreshParts = (process: string, records: { id: number; version: number; force?: boolean }[], resync: boolean) => {
       const sheets = cache.getQueriesData<PartWorkspace>({ queryKey: ['parts', account, process, 'sheet'] });
       for (const [queryKey, data] of sheets) {
         if (!data || (!resync && !records.some(record => data.rows.some(row => row.id === record.id && (record.force || row.version < record.version))))) continue;
+        void cache.invalidateQueries({ queryKey, exact: true });
+      }
+      for (const [queryKey, data] of cache.getQueriesData<PartRecord>({ queryKey: ['parts', account, process, 'detail'] })) {
+        if (!data || (!resync && !records.some(record => record.id === data.id && (record.force || data.version < record.version)))) continue;
         void cache.invalidateQueries({ queryKey, exact: true });
       }
     };

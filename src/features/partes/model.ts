@@ -1,4 +1,4 @@
-import type { Operation, OperationDraft, OperationalConfig, PartEditor, PartRecord, RecordDraft } from "./types.ts";
+import type { Operation, OperationDraft, OperationalConfig, PartEditor, PartRecord, PersonKind, RecordDraft } from "./types.ts";
 import type { PartObservation } from './ObservationsEditor.tsx';
 export function monitorDisplayName(records: PartRecord[]) {
   return [...new Set(records.map(record => record.coverages?.find(c=>c.kind==='MONITOR'&&c.status==='AUTHORIZED')?.personSnapshot.name || record.effectiveSnapshot?.MONITOR?.name || record.snapshot?.monitor?.name || record.snapshot?.monitor?.email || 'Sin monitor'))].join(' / ') || 'Sin monitor';
@@ -12,6 +12,19 @@ export function editorDraft(base: PartRecord, draft: RecordDraft, editor: PartEd
 export const academicDate = (date: string) => date.slice(0, 10);
 export const limaDate = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 export const limaTime = (instant: string | null) => instant ? new Intl.DateTimeFormat("en-GB", { timeZone: "America/Lima", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(instant)) : "";
+/** «21/12/2026 19:30»: instante real en Lima, 24 h y sin segundos. */
+export function limaStamp(value: string | null | undefined) {
+  return value ? `${limaDate(new Date(value)).split("-").reverse().join("/")} ${limaTime(value)}` : "—";
+}
+const ROLE_LABEL: Record<string, string> = { monitor: "monitor", supervisor: "supervisión", administrador: "administración" };
+/** Cuenta beneficiaria de una habilitación sin exponer su UUID. */
+export function grantAccountLabel(accountId: string, record: Pick<PartRecord, "eligibleGrantAccounts" | "monitorAccountId"> | null | undefined, grant?: { accountEmail?: string | null; accountRole?: string | null }) {
+  if (grant?.accountEmail) return grant.accountRole ? `${grant.accountEmail} · ${ROLE_LABEL[grant.accountRole] ?? grant.accountRole}` : grant.accountEmail;
+  const account = record?.eligibleGrantAccounts?.find(a => a.id === accountId);
+  if (account) return `${account.email} · ${ROLE_LABEL[account.role] ?? account.role}`;
+  if (accountId === record?.monitorAccountId) return "Monitor del parte";
+  return record?.eligibleGrantAccounts ? "Cuenta ya no asignada al parte" : "Cuenta habilitada";
+}
 export function limaInstant(date: string, time: string) {
   if (!time) return null;
   if (!/^\d{2}:\d{2}$/.test(time) || Number(time.slice(0, 2)) > 23 || Number(time.slice(3)) > 59) throw new Error("Hora inválida");
@@ -26,11 +39,27 @@ export function toDraft(record: PartRecord): RecordDraft {
  * correo + estado + clave idempotente, sin arrastrar horas o notas de la fila.
  * `requiresReason` cubre administración y habilitación excepcional de M/S.
  */
+export const RN_EMAIL_REQUIRED = "Escribe el correo del docente reemplazante.";
+export const RN_EMAIL_INVALID = "Escribe un correo válido del docente reemplazante.";
+/**
+ * RN sin cobertura previa necesita el correo del reemplazante (la propuesta).
+ * Con una cobertura RN pendiente o autorizada, el estado ya figura y el correo es opcional.
+ */
+export function replacementEmailError(base: Pick<PartRecord, 'coverages'>, draft: Pick<RecordDraft, 'classState' | 'replacementEmail'>) {
+  const email = draft.replacementEmail.trim();
+  if (email) return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? "" : RN_EMAIL_INVALID;
+  if (draft.classState !== 'RN') return "";
+  const covered = (base.coverages ?? []).some(c => c.kind === 'TEACHER' && c.mode === 'PLANNED' && (c.status === 'PENDING' || c.status === 'AUTHORIZED'));
+  return covered ? "" : RN_EMAIL_REQUIRED;
+}
 export function updatePayload(base: PartRecord, draft: RecordDraft, admin: boolean, requiresReason = admin, operationId?: string) {
   const email = draft.replacementEmail.trim().toLowerCase();
   const body: Record<string, unknown> = { expectedVersion: base.version };
+  if (JSON.stringify(toDraft(base).classState) !== JSON.stringify(draft.classState) || email) {
+    const invalid = replacementEmailError(base, draft);
+    if (invalid) throw new Error(invalid);
+  }
   if (email) {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Ingresa un correo de docente válido.");
     if (draft.classState !== 'RN' && draft.classState !== 'RE') throw new Error("Selecciona RN o RE para proponer un reemplazo.");
     const original = toDraft(base);
     const extra = Object.keys(original).filter(key => !['reason', 'replacementEmail', 'classState'].includes(key) && JSON.stringify(original[key as keyof RecordDraft]) !== JSON.stringify(draft[key as keyof RecordDraft]));
@@ -54,6 +83,83 @@ export function updatePayload(base: PartRecord, draft: RecordDraft, admin: boole
   if (requiresReason) { requireReason(draft.reason); body.reason = draft.reason.trim(); }
   return body;
 }
+const STATE_LABEL: Record<string, string> = { N: 'N · Normal', T: 'T · Tardanza', SD: 'SD · Sin docente', RN: 'RN · Reemplazo normal', RE: 'RE · Reemplazo de emergencia' };
+/** H01: si el servidor registró otro estado que el pedido, explica por qué en vez de «Cambios guardados». */
+export function savedStateNotice(requested: string, saved: Pick<PartRecord, 'classState' | 'actualStart' | 'timingPolicy'>) {
+  if (!saved.classState || saved.classState === requested) return "";
+  const tolerance = saved.timingPolicy?.latenessToleranceMinutes;
+  const limit = tolerance === undefined ? 'la tolerancia' : `la tolerancia de ${tolerance} min`;
+  const start = limaTime(saved.actualStart);
+  if (saved.classState === 'T' && saved.timingPolicy?.automaticLateness && start) return `Se registró T · Tardanza automáticamente: el inicio real ${start} supera ${limit}.`;
+  if (saved.classState === 'N' && requested === 'T' && start) return `Se registró N · Normal automáticamente: el inicio real ${start} está dentro de ${limit}.`;
+  return `Se registró ${STATE_LABEL[saved.classState] ?? saved.classState} en lugar del estado elegido.`;
+}
+
+/** H03: respuesta de `POST /:id/emergency-request` (contrato 3 del plan). */
+export interface EmergencyRequestResult { recordId?: number; requested?: boolean; duplicate?: boolean; notified?: number }
+export function emergencyOutcome(result: EmergencyRequestResult | null | undefined): { kind: 'sent' | 'duplicate' | 'unreached'; message: string } {
+  if (result?.duplicate && (result.notified ?? 0) > 0) return { kind: 'sent', message: 'Aviso enviado a los destinatarios que aún no lo tenían.' };
+  if (result?.duplicate) return { kind: 'duplicate', message: 'Ya enviaste este aviso; supervisión ya lo tiene.' };
+  if (result?.notified === 0) return { kind: 'unreached', message: 'No hay destinatarios activos para este aviso; comunícate con supervisión por otro medio.' };
+  return { kind: 'sent', message: 'Aviso enviado a supervisión y administración.' };
+}
+
+/** H07: anular y restaurar actúan solo sobre destinos marcados; el reemplazo conserva el parte abierto como respaldo. */
+export const CANCEL_TARGETS_REQUIRED = "Marca al menos un parte en «Destinos de operación» para anular o restaurar.";
+export function operationTargetsFor<T>(action: Operation, marked: T[], open: T | null): T[] {
+  if (action === 'cancel' || action === 'restore') return [...marked];
+  return marked.length ? [...marked] : open ? [open] : [];
+}
+export function consecutiveBlocks(rows: PartRecord[], base: PartRecord, kind: PersonKind) {
+  const ordered = rows.filter(r => r.classId === base.classId && r.shiftId === base.shiftId && r.date === base.date && (kind === 'MONITOR' || r.courseId === base.courseId)).sort((a, b) => a.period - b.period);
+  let first = ordered.findIndex(r => r.id === base.id), last = first;
+  if (first < 0) return [base];
+  while (first > 0 && ordered[first - 1].period === ordered[first].period - 1) first--;
+  while (last + 1 < ordered.length && ordered[last + 1].period === ordered[last].period + 1) last++;
+  return ordered.slice(first, last + 1);
+}
+
+/** H09: «Observado» exige un comentario de al menos 10 caracteres. */
+export const OBSERVED_MIN = 10;
+export function reviewCommentError(result: string, comments: string) {
+  return result === 'OBSERVED' && comments.trim().length < OBSERVED_MIN ? `Escribe un comentario de al menos ${OBSERVED_MIN} caracteres para marcar el parte como observado.` : "";
+}
+
+/** H16: errores por campo de la configuración operativa. */
+export function configErrors(draft: Pick<OperationDraft, 'enabled' | 'startsOn' | 'endsOn'>) {
+  const errors: { startsOn?: string; endsOn?: string } = {};
+  if (draft.enabled && !draft.startsOn) errors.startsOn = "Para habilitar la generación indica la fecha de inicio.";
+  if (draft.enabled && !draft.endsOn) errors.endsOn = "Para habilitar la generación indica la fecha de fin.";
+  if (draft.startsOn && draft.endsOn && draft.endsOn < draft.startsOn) errors.endsOn = "La fecha de fin debe ser igual o posterior a la fecha de inicio.";
+  return errors;
+}
+
+/** H21: `datetime-local` en hora de Lima ('YYYY-MM-DDTHH:MM'). */
+export function limaLocalInput(now: number) {
+  return `${limaDate(new Date(now))}T${limaTime(new Date(now).toISOString())}`;
+}
+export function grantExpiryError(expiresAt: string, now: number) {
+  if (!expiresAt) return "";
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(expiresAt)) return "Define un vencimiento válido en hora de Lima.";
+  return Date.parse(`${expiresAt}:00-05:00`) <= now ? "El vencimiento debe ser posterior a la hora actual (hora de Lima)." : "";
+}
+
+/** H27: «Fin» no ofrece horas anteriores al inicio; conserva el valor ya fijado para no perder datos. */
+export function endTimeOptions(options: string[], start: string, current: string) {
+  return start ? options.filter(time => time >= start || time === current) : options;
+}
+
+/** H28: orden natural en español (B-101 < B-102 < B-110). */
+const collator = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
+export const naturalCompare = (a: string, b: string) => collator.compare(a, b);
+export function sortByLabel<T>(entries: [T, string][]) {
+  return [...entries].sort((a, b) => collator.compare(a[1], b[1]));
+}
+/** H18: «Ningún parte seleccionado», «1 parte seleccionado», «N partes seleccionados». */
+export function selectedPartsLabel(n: number) {
+  return n === 0 ? "Ningún parte seleccionado" : n === 1 ? "1 parte seleccionado" : `${n} partes seleccionados`;
+}
+
 export function requireReason(reason: string) {
   if (reason.trim().length < 3 || reason.length > 2000) throw new Error("El motivo debe tener entre 3 y 2000 caracteres.");
 }
@@ -76,7 +182,7 @@ export function noteTargets(record: Pick<PartRecord, 'titularTeacherId' | 'effec
 }
 
 export function operationDraft(action: Operation, record: PartRecord | null, config: OperationalConfig | null): OperationDraft {
-  return { action, operationId: crypto.randomUUID(), reason: "", kind: "TEACHER", personId: "", mode: "EMERGENCY", coverageId: "", status: "AUTHORIZED", grantId: "", accountId: record?.monitorAccountId ?? "", expiresAt: "", date: "", classId: record?.classId ?? "", hourSessionId: record ? String(record.hourSessionId) : "",
+  return { action, operationId: crypto.randomUUID(), reason: "", kind: "TEACHER", personId: "", mode: "EMERGENCY", coverageId: "", status: "AUTHORIZED", grantId: "", accountId: record?.eligibleGrantAccounts?.[0]?.id ?? record?.monitorAccountId ?? "", expiresAt: "", date: "", classId: record?.classId ?? "", hourSessionId: record ? String(record.hourSessionId) : "",
     enabled: config?.enabled ?? false, startsOn: config?.startsOn ? academicDate(config.startsOn) : "", endsOn: config?.endsOn ? academicDate(config.endsOn) : "", latenessToleranceMinutes: config?.latenessToleranceMinutes?.toString() ?? "", replacementWaitMinutes: config?.replacementWaitMinutes?.toString() ?? "", alertThresholdMinutes: config?.alertThresholdMinutes?.toString() ?? "", continuityGapMinutes: config?.continuityGapMinutes?.toString() ?? "", escalationDelayMinutes: config?.escalationDelayMinutes?.toString() ?? '' };
 }
 export function configPayload(config: OperationalConfig, draft: OperationDraft) {

@@ -28,6 +28,23 @@ export function formatDate(value: string | null | undefined, options: Intl.DateT
   return new Intl.DateTimeFormat("es-PE", { timeZone: "UTC", ...options }).format(date);
 }
 
+const dayParts = { day: "2-digit", month: "2-digit", year: "numeric" } as const;
+
+/** Fecha académica, incluso si la API la serializa a medianoche UTC. */
+export function formatDay(value: string | null | undefined): string {
+  return formatDate(value, dayParts);
+}
+
+/** Día en Lima de un instante real (p. ej. la emisión de una solicitud). */
+export function formatInstantDay(value: string | null | undefined): string {
+  return formatDate(value, { ...dayParts, timeZone: "America/Lima" });
+}
+
+/** «1 solicitud», «2 solicitudes». */
+export function plural(n: number, singular: string, pluralForm: string): string {
+  return `${n} ${n === 1 ? singular : pluralForm}`;
+}
+
 export function formatDateTime(value: string | null | undefined) {
   if (!value) return "";
   return new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));

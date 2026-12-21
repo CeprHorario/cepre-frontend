@@ -51,7 +51,7 @@ async (page, config = {}) => {
     await openBell(); await page.getByRole('region', { name: 'Notificaciones', exact: true }).getByText('Aviso sintético monitor A', { exact: true }).waitFor();
     const messagesBefore = await page.evaluate(() => window.__streams.reduce((sum, stream) => sum + stream.messages, 0));
     const monitorAfter = await resolve('monitor');
-    await page.getByRole('button', { name: `Notificaciones: ${monitorAfter.pending} pendientes`, exact: true }).waitFor({ timeout: 30000 });
+    await page.getByRole('button', { name: `Notificaciones: ${monitorAfter.pending} ${monitorAfter.pending === 1 ? 'pendiente' : 'pendientes'}`, exact: true }).waitFor({ timeout: 30000 });
     check(await page.getByRole('region', { name: 'Notificaciones', exact: true }).getByRole('article').filter({ hasText: 'Aviso sintético monitor A' }).getByRole('button', { name: 'Resolver notificación', exact: true }).isDisabled(), 'SSE actualizó el aviso resuelto, no solo el contador');
     check(await page.evaluate(before => window.__streams.reduce((sum, stream) => sum + stream.messages, 0) > before, messagesBefore), 'Actualización llegó por evento SSE antes del sondeo de 60s');
     check(notificationReads.every(r => r.account === f.accounts.monitor.accountId && r.process === f.processes.a.process), 'Cada GET usa precondiciones de cuenta/proceso');
@@ -103,7 +103,7 @@ async (page, config = {}) => {
     await openBell();
     await page.getByRole('region', { name: 'Notificaciones', exact: true }).getByText('Aviso sintético supervisor A', { exact: true }).waitFor({ timeout: 75000 });
     const supervisorAfter = await resolve('supervisor');
-    await page.getByRole('button', { name: `Notificaciones: ${supervisorAfter.pending} pendientes`, exact: true }).waitFor({ timeout: 300000 });
+    await page.getByRole('button', { name: `Notificaciones: ${supervisorAfter.pending} ${supervisorAfter.pending === 1 ? 'pendiente' : 'pendientes'}`, exact: true }).waitFor({ timeout: 300000 });
     check(notificationReads.some(r => r.account === f.accounts.supervisor.accountId && r.process === f.processes.a.process), 'Fallback GET usa cuenta/proceso del supervisor');
     check(await page.evaluate(() => window.__streams.every(s => s.messages === 0)), 'No se recibió SSE');
     results.push('R-N01: fallo SSE inyectado; fallback con backoff existente recupera aviso exacto persistido mediante GET real y precondiciones, sin payload simulado');

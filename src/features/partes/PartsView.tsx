@@ -3,7 +3,8 @@ import { OfficialPartsSheet } from './OfficialPartsSheet';
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/Field";
 import { Dialog } from "@/components/ui/Overlay";
-import { academicDate, limaDate, limaTime, toDraft } from "./model";
+import { plural } from "@/lib/format";
+import { academicDate, configErrors, grantAccountLabel, grantExpiryError, limaLocalInput, limaStamp, limaTime, naturalCompare, OBSERVED_MIN, reviewCommentError, selectedPartsLabel, sortByLabel, toDraft } from "./model";
 import type { ClassState, Operation, OperationDraft, PartFilters, PartRecord, PartsViewProps, PersonKind, RecordDraft, Slot } from "./types";
 import "./partes.css";
 
@@ -63,9 +64,7 @@ function date(value: string | null | undefined) {
   return value ? academicDate(value).split("-").reverse().join("/") : "—";
 }
 function instant(value: string | null | undefined) {
-  if (!value) return "—";
-  const day = limaDate(new Date(value));
-  return `${date(day)} ${limaTime(value)} (Lima)`;
+  return value ? `${limaStamp(value)} (Lima)` : "—";
 }
 function Control({ label, children, hint, required }: { label: string; children: (id: string, describedBy?: string) => ReactNode; hint?: ReactNode; required?: boolean }) {
   return <Field label={label} hint={hint} required={required}>{({ id, describedBy }) => children(id, describedBy)}</Field>;
@@ -94,8 +93,10 @@ function Filters({ p }: { p: PartsViewProps }) {
       if (key === "monitorId" && row.snapshot.monitor) entries.set(row.snapshot.monitor.id, row.snapshot.monitor.name || row.snapshot.monitor.email);
     });
     const current = p.filters[key];
-    if (current && !entries.has(String(current))) entries.set(String(current), `Seleccionado: ${current}`);
-    return [...entries].map(([value, label]) => <option key={value} value={value}>{label}</option>);
+    // H28: orden natural; «Seleccionado: …» (fuera de las filas cargadas) queda al final.
+    const options = sortByLabel([...entries]);
+    if (current && !entries.has(String(current))) options.push([String(current), `Seleccionado: ${current}`]);
+    return options.map(([value, label]) => <option key={value} value={value}>{label}</option>);
   };
   return <details className="parts-section parts-filters">
     <summary>Filtros de la jornada</summary>
@@ -115,27 +116,38 @@ function Filters({ p }: { p: PartsViewProps }) {
   </details>;
 }
 
-function PeoplePicker({ p, kind, value, onChange, disabled, label, empty = "Sin asignar" }: {
+function PeoplePicker({ p, kind, value, onChange, disabled, label, empty = "Sin asignar", replacement = false }: {
   p: PartsViewProps; kind: PersonKind; value: string; onChange: (id: string) => void; disabled: boolean; label: string; empty?: string;
+  /** Reemplazo: solo se elige entre las personas disponibles del catálogo; las del parte quedan como referencia. */
+  replacement?: boolean;
 }) {
   const active = p.peopleKind === kind;
   const selected = p.selected;
-  const known = new Map<string, string>();
+  const plural = kind === "TEACHER" ? "docentes" : "monitores";
+  // H29: separar las personas del parte (referencia) de las disponibles en el catálogo.
+  const reference = new Map<string, string>();
   const titular = kind === "TEACHER" ? selected?.snapshot.teacher : selected?.snapshot.monitor;
   const effective = selected?.effectiveSnapshot[kind];
-  [titular, effective].forEach(person => { if (person) known.set(person.id, person.name || person.email); });
-  selected?.coverages.filter(c => c.kind === kind).forEach(c => known.set(c.personSnapshot.id, c.personSnapshot.name || c.personSnapshot.email));
-  if (active) p.people.forEach(person => known.set(person.id, `${person.name || person.email}${person.name ? ` · ${person.email}` : ""}`));
-  if (value && !known.has(value)) known.set(value, `Persona seleccionada: ${value}`);
+  [titular, effective].forEach(person => { if (person) reference.set(person.id, person.name || person.email); });
+  selected?.coverages.filter(c => c.kind === kind).forEach(c => reference.set(c.personSnapshot.id, c.personSnapshot.name || c.personSnapshot.email));
+  const available = new Map<string, string>(active ? p.people.map(person => [person.id, `${person.name || person.email}${person.name ? ` · ${person.email}` : ""}`]) : []);
+  available.forEach((_, id) => reference.delete(id));
+  if (value && !reference.has(value) && !available.has(value)) reference.set(value, `Persona seleccionada: ${value}`);
+  const eligible = (id: string) => !replacement || (available.has(id) && id !== titular?.id);
+  const count = p.peopleTotal === 0
+    ? replacement ? `Ningún ${kind === "TEACHER" ? "docente" : "monitor"} disponible para este bloque (se filtra por ${kind === "TEACHER" ? "curso y disponibilidad" : "área, turno y coberturas del día"}).` : `Ninguna persona encontrada en el catálogo.`
+    : replacement ? `${p.peopleTotal} ${p.peopleTotal === 1 ? (kind === "TEACHER" ? "docente disponible" : "monitor disponible") : `${plural} disponibles`} para este bloque.` : `${p.peopleTotal} ${p.peopleTotal === 1 ? "persona encontrada" : "personas encontradas"} en el catálogo.`;
   return <div className="parts-person">
     <Control label={label}>{id => <Select id={id} value={value} disabled={disabled || p.peopleLoading} onChange={e => onChange(e.target.value)}>
-      <option value="">{empty}</option>{[...known].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      <option value="">{empty}</option>
+      {reference.size > 0 && <optgroup label={replacement ? "Personas del parte (referencia, no elegibles)" : "Personas del parte (referencia)"}>{sortByLabel([...reference]).map(([id, name]) => <option key={id} value={id} disabled={!eligible(id)}>{name}{id === titular?.id ? " · titular" : ""}</option>)}</optgroup>}
+      {active && <optgroup label={replacement ? "Disponibles para este bloque" : "Catálogo de personas activas"}>{sortByLabel([...available]).map(([id, name]) => <option key={id} value={id} disabled={!eligible(id)}>{name}</option>)}</optgroup>}
     </Select>}</Control>
-    {!active ? <Button size="sm" variant="secondary" disabled={disabled} onClick={() => p.onPeople(kind, "", 1)}>Buscar {kind === "TEACHER" ? "docentes" : "monitores"}</Button> : <>
-      <Control label={`Buscar ${kind === "TEACHER" ? "docentes" : "monitores"}`} hint="Catálogo de personas activas del parte; no garantiza disponibilidad.">{(id, describedBy) =>
+    {!active ? <Button size="sm" variant="secondary" disabled={disabled} onClick={() => p.onPeople(kind, "", 1)}>Buscar {plural}</Button> : <>
+      <Control label={`Buscar ${plural}`} hint={replacement ? "Solo aparecen personas del curso con disponibilidad en este bloque." : "Catálogo de personas activas del parte; no garantiza disponibilidad."}>{(id, describedBy) =>
         <Input id={id} aria-describedby={describedBy} type="search" value={p.peopleSearch} disabled={disabled} placeholder="Nombre o correo" onChange={e => p.onPeople(kind, e.target.value, 1)} />}</Control>
       <Button size="sm" variant="secondary" disabled={disabled || p.peopleLoading} onClick={() => p.onPeople(kind, p.peopleSearch, 1)}>Actualizar catálogo</Button>
-      <p className="parts-help" role="status">{p.peopleLoading ? "Buscando personas…" : `${p.peopleTotal} personas encontradas`}</p>
+      <p className="parts-help" role="status">{p.peopleLoading ? "Buscando personas…" : count}</p>
       <Pagination label={`Catálogo de ${kind === "TEACHER" ? "docentes" : "monitores"}`} page={p.peoplePage} hasNext={p.peoplePage * 25 < p.peopleTotal} disabled={disabled || p.peopleLoading} onPage={page => p.onPeople(kind, p.peopleSearch, page)} />
     </>}
   </div>;
@@ -206,8 +218,28 @@ function RecordDetails({ p }: { p: PartsViewProps }) {
       <div className="parts-span"><dt>Observaciones</dt><dd className="parts-prewrap">{record.incidents || "Sin observaciones"}</dd></div>
     </dl>
     {p.role === 'administrador' && p.draft && <fieldset className="parts-grid parts-grid-two" disabled={disabled}><legend>Rectificación explícita de efectivos</legend><PeoplePicker p={p} kind="TEACHER" label="Docente efectivo" value={p.draft.effectiveTeacherId} onChange={effectiveTeacherId => p.onDraft({ effectiveTeacherId })} disabled={disabled} /><PeoplePicker p={p} kind="MONITOR" label="Monitor efectivo" value={p.draft.effectiveMonitorId} onChange={effectiveMonitorId => p.onDraft({ effectiveMonitorId })} disabled={disabled} /><div className="parts-span"><Control label="Motivo de la corrección administrativa" required>{id => <Textarea id={id} required minLength={3} maxLength={2000} value={p.draft!.reason} onChange={event => p.onDraft({reason:event.target.value})} />}</Control></div></fieldset>}
+    {p.role === 'administrador' && <EditGrantActions p={p} />}
     {p.role === 'administrador' ? <CoverageList p={p} /> : <ButtonLink variant="secondary" to={`/${p.role==='supervisor'?'supervisor':'monitor'}/solicitudes`}>Solicitudes y reemplazos</ButtonLink>}
     <ReviewSection p={p} />
+  </div>;
+}
+
+/** H23: con el plazo cerrado, administración ve la habilitación temporal sin desplegar el histórico. */
+function EditGrantActions({ p }: { p: PartsViewProps }) {
+  const record = p.selected;
+  if (!record || record.deletedAt) return null;
+  const active = (record.grants ?? []).find(g => !g.revokedAt && Date.parse(g.expiresAt) > p.serverNow);
+  const closed = p.serverNow >= Date.parse(record.editDeadline);
+  if (!active && !closed) return null;
+  return <div className="parts-note" role="group" aria-label="Edición fuera de plazo">
+    {active
+      ? <p>Habilitación vigente #{active.id} hasta {instant(active.expiresAt)}.</p>
+      : <p>El plazo de edición del monitor cerró el {instant(record.editDeadline)}.</p>}
+    <div className="parts-actions">
+      {active
+        ? <Button size="sm" variant="secondary" disabled={p.busy || p.conflict} onClick={() => p.onOperation("revoke")}>Revocar habilitación</Button>
+        : <Button size="sm" variant="secondary" disabled={p.busy || p.conflict} onClick={() => p.onOperation("grant")}>Habilitar edición temporal</Button>}
+    </div>
   </div>;
 }
 
@@ -224,11 +256,12 @@ function CoverageList({ p }: { p: PartsViewProps }) {
       <span>{c.reason}</span>
     </li>)}</ul>}
     {(record.grants ?? []).length > 0 && <ul className="parts-list">{record.grants!.map(g => <li key={g.id}>
-      <strong>Habilitación #{g.id} · cuenta {g.accountId}</strong><span>Hasta {instant(g.expiresAt)}{g.revokedAt ? ` · revocada ${instant(g.revokedAt)}` : ""}</span><span>{g.reason}</span>
+      <strong>Habilitación #{g.id} · {grantAccountLabel(g.accountId, record, g)}</strong><span>Hasta {instant(g.expiresAt)}{g.revokedAt ? ` · revocada ${instant(g.revokedAt)}` : ""}</span><span>{g.reason}</span>
     </li>)}</ul>}
     <div className="parts-actions">
 
-      {p.role === "supervisor" && <Button size="sm" variant="secondary" disabled={p.busy||p.conflict} onClick={()=>p.onOperation("replacement")}>Registrar reemplazo de emergencia</Button>}{p.role === "administrador" && (["replacement", "resolve", "grant", "revoke"] as const).map(action => <Button key={action} size="sm" variant="secondary" disabled={p.busy || p.conflict} onClick={() => p.onOperation(action)}>{OPERATIONS[action]}</Button>)}
+      {(["replacement", "resolve"] as const).map(action => <Button key={action} size="sm" variant="secondary" disabled={p.busy || p.conflict} onClick={() => p.onOperation(action)}>{OPERATIONS[action]}</Button>)}
+      {!record.deletedAt && p.serverNow < Date.parse(record.editDeadline) && !record.grants?.some(g => !g.revokedAt && Date.parse(g.expiresAt) > p.serverNow) && <Button size="sm" variant="secondary" disabled={p.busy || p.conflict} onClick={() => p.onOperation("grant")}>{OPERATIONS.grant}</Button>}
     </div>
   </details>;
 }
@@ -236,6 +269,8 @@ function CoverageList({ p }: { p: PartsViewProps }) {
 function ReviewSection({ p }: { p: PartsViewProps }) {
   const record = p.selected;
   if (!record) return null;
+  const observed = p.review.result === "OBSERVED";
+  const reviewError = reviewCommentError(p.review.result, p.review.comments);
   return <section className="parts-review" aria-label="Revisión del parte">
     <h3>Revisión · versión {record.version}</h3>
     {p.role === "supervisor" && <>
@@ -244,11 +279,17 @@ function ReviewSection({ p }: { p: PartsViewProps }) {
         <Control label="Resultado" required>{id => <Select id={id} value={p.review.result} onChange={e => p.onReview({ result: e.target.value as "CONFORMING" | "OBSERVED", confirmed: false })}>
           <option value="CONFORMING">Conforme</option><option value="OBSERVED">Observado</option>
         </Select>}</Control>
-        <Control label="Comentario de revisión (opcional)">{id => <Textarea id={id} maxLength={10000} value={p.review.comments} onChange={e => p.onReview({ comments: e.target.value, confirmed: false })} />}</Control>
+        {/* H09: «Observado» exige un comentario de al menos 10 caracteres; el monitor lo lee en «Revisiones por versión». */}
+        <Field label={observed ? "Comentario de revisión" : "Comentario de revisión (opcional)"} required={observed}
+          error={observed && p.review.comments.length > 0 && reviewError ? reviewError : undefined}
+          hint={observed ? `Obligatorio para «Observado»: mínimo ${OBSERVED_MIN} caracteres (${p.review.comments.trim().length}/${OBSERVED_MIN}). El monitor recibirá un aviso y verá el comentario en «Revisiones por versión».` : undefined}>
+          {({ id, describedBy, invalid }) => <Textarea id={id} aria-describedby={describedBy} invalid={invalid} required={observed} minLength={observed ? OBSERVED_MIN : undefined} maxLength={10000} value={p.review.comments} onChange={e => p.onReview({ comments: e.target.value, confirmed: false })} />}
+        </Field>
         <Checkbox label={`Confirmo que revisé los datos y las evidencias de la versión ${record.version}`} checked={p.review.confirmed} onChange={e => p.onReview({ confirmed: e.target.checked })} />
       </fieldset>
+      {observed && reviewError && <p className="parts-help">Para enviar «Observado», escribe primero el comentario (mínimo {OBSERVED_MIN} caracteres).</p>}
       <div className="parts-actions">
-        <Button disabled={p.busy || p.conflict || !p.review.confirmed} onClick={p.onSubmitReview}>Enviar revisión</Button>
+        <Button disabled={p.busy || p.conflict || !p.review.confirmed || Boolean(reviewError)} onClick={p.onSubmitReview}>Enviar revisión</Button>
         <Button variant="secondary" disabled={p.busy || !p.reviewDirty} onClick={p.onDiscardReview}>Descartar revisión pendiente</Button>
       </div>
     </>}
@@ -304,32 +345,42 @@ export function OperationDialog({ p }: { p: PartsViewProps }) {
   if (!op || p.role === "monitor" || (p.role === "supervisor" && !['replacement','resolve'].includes(op.action))) return null;
   const record = p.selected;
   const patch = p.onOperationDraft;
-  const targets = p.selectedIds.length ? p.selectedIds : record ? [record.id] : [];
+  // H07: los destinos del diálogo son exactamente los del borrador (anular/restaurar: solo los marcados).
+  const targets = p.selectedIds;
   const action = op.action;
+  const configError = action === "configuration" ? configErrors(op) : {};
+  const grantError = action === "grant" ? grantExpiryError(op.expiresAt, p.serverNow) : "";
+  const grantAccounts = record?.eligibleGrantAccounts ?? (record?.monitorAccountId ? [{ id: record.monitorAccountId, email: 'Cuenta del monitor', role: 'monitor' }] : []);
+  const availableReplacement = p.peopleKind === op.kind && !p.peopleLoading && p.people.some(person => person.id === op.personId);
   const canSubmit = !p.busy && !p.conflict && op.reason.trim().length >= 3 &&
-    (action === "configuration" ? Boolean(p.config) : action === "cancel" || action === "restore" ? targets.length > 0 : Boolean(record)) &&
+    (action === "configuration" ? Boolean(p.config) && !configError.startsOn && !configError.endsOn : action === "cancel" || action === "restore" ? targets.length > 0 : Boolean(record)) &&
     (action !== "recovery" || Boolean(op.date && op.classId && op.hourSessionId)) &&
-    (action !== "replacement" || Boolean(op.personId)) && (action !== "resolve" || Boolean(op.coverageId)) &&
-    (action !== "grant" || Boolean(record?.monitorAccountId && op.expiresAt)) && (action !== "revoke" || Boolean(op.grantId));
-  const input = (key: keyof OperationDraft, label: string, type = "text", required = false, hint?: string) => <Control key={key} label={label} required={required} hint={hint}>{(id, describedBy) =>
-    <Input id={id} aria-describedby={describedBy} type={type} required={required} value={String(op[key])} onChange={e => patch({ [key]: e.target.value })} {...(type === "number" ? { min: 0, max: 1440, step: 1 } : {})} />}</Control>;
-  return <Dialog open={p.operationOpen} onClose={() => { if (!p.busy) p.onCloseOperation(); }} title={p.role === "supervisor" && action === "replacement" ? "Registrar reemplazo de emergencia" : OPERATIONS[action]} size="lg" description={action === "configuration" ? `Versión de configuración ${p.config?.version ?? "no disponible"}` : `Parte seleccionado #${record?.id ?? "—"}`} footer={<>
+    (action !== "replacement" || availableReplacement) && (action !== "resolve" || Boolean(op.coverageId)) &&
+    (action !== "grant" || (grantAccounts.some(account => account.id === op.accountId) && Boolean(op.expiresAt && !grantError))) && (action !== "revoke" || Boolean(op.grantId));
+  const input = (key: keyof OperationDraft, label: string, type = "text", required = false, hint?: string, error?: string, extra?: Record<string, string | number>) => <Field key={key} label={label} required={required} hint={hint} error={error}>{({ id, describedBy, invalid }) =>
+    <Input id={id} aria-describedby={describedBy} aria-invalid={invalid || undefined} invalid={invalid} type={type} required={required} value={String(op[key])} onChange={e => patch({ [key]: e.target.value })} {...(type === "number" ? { min: 0, max: 1440, step: 1 } : {})} {...extra} />}</Field>;
+  // H18: subtítulo según la acción; nunca «Parte seleccionado #—».
+  const description = action === "configuration" ? `Versión de configuración ${p.config?.version ?? "no disponible"}`
+    : action === "cancel" || action === "restore" || action === "replacement" ? (targets.length ? plural(targets.length, "parte de destino", "partes de destino") : undefined)
+    : record ? `Parte #${record.id}` : undefined;
+  return <Dialog open={p.operationOpen} onClose={() => { if (!p.busy) p.onCloseOperation(); }} title={p.role === "supervisor" && action === "replacement" ? "Registrar reemplazo de emergencia" : OPERATIONS[action]} size="lg" description={description} footer={<>
     <Button variant="ghost" disabled={p.busy} onClick={p.onCloseOperation}>Cerrar y conservar borrador</Button>
     <Button variant="secondary" disabled={p.busy} onClick={p.onDiscardOperation}>Descartar operación</Button>
     <Button type="submit" form="parts-operation-form" disabled={!canSubmit}>{action === "replacement" && p.role === "supervisor" ? "Registrar sustitución" : "Confirmar operación"}</Button>
   </>}>
     <form id="parts-operation-form" className="parts-content" onSubmit={e => { e.preventDefault(); if (canSubmit) p.onSubmitOperation(); }}>
-      {p.error && <p className="parts-message parts-error" role="alert">{p.error}</p>}
-      {p.notice && <p className="parts-message parts-notice" role="status">{p.notice}</p>}
+      {p.operationError && <p className="parts-message parts-error" role="alert">{p.operationError}</p>}
+      {p.operationNotice && <p className="parts-message parts-notice" role="status">{p.operationNotice}</p>}
       <fieldset className="parts-content" disabled={p.busy || p.conflict}>
         {(action === "cancel" || action === "restore" || action === "replacement") && <div className="parts-note">
-          <strong>{targets.length} parte{targets.length !== 1 ? "s" : ""} de destino</strong><p className="parts-break">{targets.map(id => `#${id}`).join(", ") || "Selecciona al menos un parte."}</p><p>La selección de la tabla admite hasta 200 partes.</p>
+          <p className="parts-break">{targets.map(id => `#${id}`).join(", ") || "Marca al menos un parte en «Destinos de operación»."}</p><p>La selección de la tabla admite hasta 200 partes.</p>
         </div>}
         {action === "replacement" && <>
           <Control label="Tipo de persona" required>{id => <Select id={id} value={op.kind} onChange={e => { const kind = e.target.value as PersonKind; patch({ kind, personId: "" }); p.onPeople(kind, "", 1); }}>
             <option value="TEACHER">Docente</option><option value="MONITOR">Monitor</option>
           </Select>}</Control>
-          <PeoplePicker p={p} label={p.role === "supervisor" ? "Monitor sustituto" : "Persona reemplazante"} kind={op.kind} value={op.personId} empty="Selecciona una persona" onChange={personId => patch({ personId })} disabled={p.busy || p.conflict} />
+          <PeoplePicker replacement p={p} label={p.role === "supervisor" ? "Monitor sustituto" : "Persona reemplazante"} kind={op.kind} value={op.personId} empty="Selecciona una persona" onChange={personId => patch({ personId })} disabled={p.busy || p.conflict} />
+          {op.personId && !p.peopleLoading && !availableReplacement && <p role="status">La persona seleccionada no está entre los resultados disponibles. Vuelve a buscarla o elige otra.</p>}
           <Control label="Modalidad" required>{id => <Select id={id} value={op.mode} disabled={p.role==="supervisor"} onChange={e => patch({ mode: e.target.value as "PLANNED" | "EMERGENCY" })}>
             <option value="PLANNED">RN · Reemplazo normal</option><option value="EMERGENCY">RE · Reemplazo de emergencia</option>
           </Select>}</Control>
@@ -346,12 +397,12 @@ export function OperationDialog({ p }: { p: PartsViewProps }) {
           <p className="parts-help">Autorizar cobertura no confirma ejecución. El dictado y las personas efectivas se registran por separado.</p>
         </>}
         {action === "grant" && <>
-          <Control label="Cuenta habilitada" required>{id => <Select id={id} value={op.accountId} onChange={event => patch({ accountId:event.target.value })}>{(record?.eligibleGrantAccounts ?? (record?.monitorAccountId ? [{id:record.monitorAccountId,email:'Cuenta del monitor',role:'monitor'}] : [])).map(account => <option key={account.id} value={account.id}>{account.email} · {account.role}</option>)}</Select>}</Control>
-          {input("expiresAt", "Vencimiento (hora de Lima)", "datetime-local", true, "Se interpreta en America/Lima (UTC−05:00), no en la zona horaria del dispositivo.")}
+          <Control label="Cuenta habilitada" required>{id => <Select id={id} value={op.accountId} onChange={event => patch({ accountId:event.target.value })}><option value="">Selecciona una cuenta</option>{grantAccounts.map(account => <option key={account.id} value={account.id}>{account.email} · {account.role}</option>)}</Select>}</Control>
+          {input("expiresAt", "Vencimiento (hora de Lima)", "datetime-local", true, "Debe ser posterior a la hora actual. Se interpreta en America/Lima (UTC−05:00), no en la zona horaria del dispositivo.", grantError || undefined, { min: limaLocalInput(p.serverNow) })}
           <p className="parts-help">El cierre original sigue siendo {instant(record?.editDeadline)}. La habilitación no modifica dicho cierre.</p>
         </>}
         {action === "revoke" && <Control label="Habilitación a revocar" required>{id => <Select id={id} required value={op.grantId} onChange={e => patch({ grantId: e.target.value })}>
-          <option value="">Selecciona una habilitación</option>{record?.grants?.filter(g => !g.revokedAt).map(g => <option key={g.id} value={g.id}>#{g.id} · {g.accountId} · hasta {instant(g.expiresAt)}</option>)}
+          <option value="">Selecciona una habilitación</option>{record?.grants?.filter(g => !g.revokedAt).map(g => <option key={g.id} value={g.id}>#{g.id} · {grantAccountLabel(g.accountId, record, g)} · hasta {instant(g.expiresAt)}</option>)}
         </Select>}</Control>}
         {action === "cancel" && <p>La anulación conserva el historial y deja los partes fuera del seguimiento activo. No borra evidencias.</p>}
         {action === "restore" && <p>Se restaurarán los partes seleccionados. Sus datos e historial se conservan.</p>}
@@ -359,7 +410,7 @@ export function OperationDialog({ p }: { p: PartsViewProps }) {
           <p>La recuperación se vincula al parte #{record?.id ?? "—"}; no altera el registro de origen.</p>
           {input("date", "Fecha de recuperación", "date", true)}
           <Control label="Aula" required>{id => <Select id={id} required value={op.classId} onChange={e => patch({ classId: e.target.value, hourSessionId: "" })}>
-            <option value="">Selecciona un aula</option>{p.classrooms.map(c => <option key={c.id} value={c.id}>{c.name} · {c.shift.name}</option>)}
+            <option value="">Selecciona un aula</option>{[...p.classrooms].sort((a, b) => naturalCompare(a.name, b.name)).map(c => <option key={c.id} value={c.id}>{c.name} · {c.shift.name}</option>)}
           </Select>}</Control>
           <Control label="Período" required>{id => <Select id={id} required value={op.hourSessionId} onChange={e => patch({ hourSessionId: e.target.value })}>
             <option value="">Selecciona un período</option>{p.periods.filter(period => !op.classId || period.shiftId === p.classrooms.find(c => c.id === op.classId)?.shiftId).map(period =>
@@ -369,7 +420,7 @@ export function OperationDialog({ p }: { p: PartsViewProps }) {
         {action === "configuration" && !p.config && <p role="status">Cargando configuración operativa…</p>}
         {action === "configuration" && p.config && <>
           <Checkbox label="Habilitar generación de partes" checked={op.enabled} onChange={e => patch({ enabled: e.target.checked })} />
-          <div className="parts-grid parts-grid-two">{input("startsOn", "Fecha de inicio", "date", op.enabled)}{input("endsOn", "Fecha de fin", "date", op.enabled)}</div>
+          <div className="parts-grid parts-grid-two">{input("startsOn", "Fecha de inicio", "date", op.enabled, undefined, configError.startsOn)}{input("endsOn", "Fecha de fin", "date", op.enabled, undefined, configError.endsOn, op.startsOn ? { min: op.startsOn } : undefined)}</div>
           <p className="parts-help">Los parámetros vacíos quedan sin definir (nulos), no equivalen a cero. Valores enteros entre 0 y 1440 minutos.</p>
           <div className="parts-grid parts-grid-two">
             {input("latenessToleranceMinutes", "Tolerancia de tardanza (minutos)", "number")}
@@ -453,6 +504,7 @@ export function PartsView(props: PartsViewProps) {
   const [zoomId, setZoomId] = useState<string | null>(null);
   const [fullSize, setFullSize] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const targetsHelpId = useId();
   const openPanel = (id: number, next: "detail" | "evidence" | "history") => {
     if (p.selected?.id !== id) p.onSelect(id, next !== "evidence");
     else if (next !== "evidence") p.onSelect(id, true);
@@ -472,8 +524,8 @@ export function PartsView(props: PartsViewProps) {
       <Conflict p={p} />
     {p.role === "administrador" && <details className="parts-section"><summary>Operaciones administrativas</summary>
       <p className="parts-help">Selecciona partes con las casillas de la tabla (máximo 200). Para cobertura o recuperación, abre primero el parte correspondiente.</p>
-      <div className="parts-actions">{(Object.keys(OPERATIONS) as Operation[]).filter(action => action !== 'grant' && action !== 'revoke').map(action => <Button key={action} size="sm" variant="secondary" disabled={p.busy || p.conflict || (action === "configuration" ? false : action === "cancel" || action === "restore" ? !selected && !p.selectedIds.length : !selected)} onClick={() => p.onOperation(action)}>{OPERATIONS[action]}</Button>)}</div>
-      <p className="parts-help">{p.selectedIds.length} partes seleccionados.</p>
+      <div className="parts-actions">{(Object.keys(OPERATIONS) as Operation[]).filter(action => action !== 'grant' && action !== 'revoke').map(action => <Button key={action} size="sm" variant="secondary" aria-describedby={action === "cancel" || action === "restore" ? targetsHelpId : undefined} disabled={p.busy || p.conflict || (action === "configuration" ? false : action === "cancel" || action === "restore" ? !p.selectedIds.length : !selected)} onClick={() => p.onOperation(action)}>{OPERATIONS[action]}</Button>)}</div>
+      <p className="parts-help" id={targetsHelpId} role="status">{selectedPartsLabel(p.selectedIds.length)}.{p.selectedIds.length ? "" : " Para anular o restaurar, marca los partes en «Destinos de operación»."}</p>
     </details>}
     {p.operation && !p.operationOpen && (p.role === "administrador" || (p.role === "supervisor" && p.operation.action === "replacement")) && <div className="parts-draft-bar"><span>Borrador conservado: {OPERATIONS[p.operation.action]}</span><Button size="sm" variant="secondary" disabled={p.busy} onClick={() => p.onOperation(p.operation!.action)}>Continuar operación</Button><Button size="sm" variant="ghost" disabled={p.busy} onClick={p.onDiscardOperation}>Descartar operación</Button></div>}
     {p.role !== 'monitor' && <Alerts p={p} />}

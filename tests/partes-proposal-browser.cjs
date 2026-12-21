@@ -23,10 +23,10 @@ async (page,h)=>{
   check(proposal.status()===200,'Propuesta HTTP '+proposal.status()+' '+await proposal.text());
   const pending=await read(1);
   check(pending.version===before.version+1,'Propuesta versionada');
-  check(pending.effectiveTeacherId===null,'Proponer no asigna efectivo');
-  check(pending.classState!=='RN'&&pending.classState!=='RE','Proponer no declara el reemplazo como estado ejecutado');
-  check(pending.coverages.some(c=>c.kind==='TEACHER'&&c.status==='PENDING'),'Cobertura pendiente persistida');
-  check(pending.teachingStatus===before.teachingStatus,'Proponer no confirma dictado');
+  const coverage=pending.coverages.find(c=>c.kind==='TEACHER'&&c.status==='PENDING');
+  check(coverage&&pending.effectiveTeacherId===coverage.teacherId,'RN provisional conserva a la persona propuesta');
+  check(pending.classState==='RN','RN provisional se registra mientras espera autorización');
+  check(pending.teachingStatus===before.teachingStatus&&pending.actualStart===before.actualStart&&pending.actualEnd===before.actualEnd,'Proponer no confirma dictado ni registra horas');
   // El mismo payload con otra clave/hash no debe duplicar la propuesta; el servidor responde conflicto.
   await page.getByRole('button',{name:'Más opciones de Partes',exact:true}).click();
   await dialog().getByRole('button',{name:'Volver a la jornada',exact:true}).click();
@@ -36,16 +36,15 @@ async (page,h)=>{
   if(await section.getAttribute('open')===null)await section.locator('summary').click();
   await section.getByRole('button',{name:'Resolver cobertura',exact:true}).click();
   await dialog().getByRole('heading',{name:'Resolver cobertura',exact:true}).waitFor();
-  const coverage=pending.coverages.find(c=>c.kind==='TEACHER'&&c.status==='PENDING');
   await dialog().getByLabel('Cobertura a resolver').selectOption(String(coverage.id));
   await dialog().getByLabel('Resolución').selectOption('AUTHORIZED');
   await dialog().getByLabel('Motivo de la operación').fill('Autorizar propuesta interna sin acreditar ejecución');
   const resolved=await waitResponse('class-session-records/replacements/'+coverage.id+'/resolve','POST',()=>dialog().getByRole('button',{name:'Confirmar operación',exact:true}).click());
   check(resolved.status()===201,'Resolver HTTP '+resolved.status()+' '+await resolved.text());
   const authorized=await read(1);
-  check(authorized.effectiveTeacherId===null&&authorized.teachingStatus===pending.teachingStatus,'Autorizar no asigna ni ejecuta');
+  check(authorized.effectiveTeacherId===pending.effectiveTeacherId&&authorized.teachingStatus===pending.teachingStatus&&authorized.actualStart===pending.actualStart&&authorized.actualEnd===pending.actualEnd,'Autorizar no cambia la persona propuesta ni confirma el dictado o sus horas');
   check(authorized.classState==='RN','Cobertura autorizada declara RN separada de ejecución');
   check(authorized.coverages.some(c=>c.kind==='TEACHER'&&c.status==='AUTHORIZED'),'Autorización persistida');
   await page.screenshot({path:'/home/joel/git/cepr/frontend/docs/partes-evidence/propuesta-autorizada.png'});
-  return {ok:true,suite:'propuesta-reemplazo',results:['Monitor propone RN por correo con operación propia','Sin estado/efectivo/dictado anticipados','Administración autoriza sin ejecutar; cobertura y estado separados']};
+  return {ok:true,suite:'propuesta-reemplazo',results:['Monitor propone RN por correo con operación propia','RN provisional sin dictado ni horas nuevas','Administración autoriza sin confirmar la ejecución']};
 }

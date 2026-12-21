@@ -9,6 +9,8 @@
     "typecheck": "tsc",
     "test:availability": "node --experimental-strip-types --test tests/availability.test.mjs",
     "test:partes": "node --experimental-strip-types --test tests/partes.test.mjs",
+    "test:format": "node --experimental-strip-types --test tests/format.test.mjs",
+    "test:request-form": "node --experimental-strip-types --test tests/requestForm.test.mjs",
     "test:capturas": "node --experimental-strip-types --test tests/captureImage.test.mjs",
     "test:capturas:browser": "node --test tests/captureImage.browser.mjs",
     "test:reemplazos": "node --experimental-strip-types --test tests/coverageReview.test.mjs",

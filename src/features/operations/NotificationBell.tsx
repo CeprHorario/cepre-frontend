@@ -6,6 +6,7 @@ import { api, apiErrorMessage } from '@/api/client';
 import { ROLE_HOME, useAuth } from '@/auth/AuthProvider';
 import { useNotifications } from './useNotifications';
 import { noticeOpensRequests } from './coverageReview';
+import { plural } from '@/lib/format';
 
 export function NotificationBell() {
   const { user } = useAuth();
@@ -27,7 +28,7 @@ export function NotificationBell() {
   }
   const canOpenParts = ['monitor', 'supervisor', 'administrador'].includes(user.role);
   return <div className="relative">
-    <button aria-label={`Notificaciones: ${notices.data?.pending ?? 0} pendientes`} aria-expanded={open} onClick={() => setOpen(!open)} className="relative rounded-full p-3 text-white hover:bg-white/10">
+    <button aria-label={`Notificaciones: ${plural(notices.data?.pending ?? 0, 'pendiente', 'pendientes')}`} aria-expanded={open} onClick={() => setOpen(!open)} className="relative rounded-full p-3 text-white hover:bg-white/10">
       <FiBell size={20} />{!!notices.data?.pending && <span className="absolute right-0 top-0 rounded-full bg-red-600 px-1 text-xs">{notices.data.pending}</span>}
     </button>
     {open && <section aria-label="Notificaciones" className="absolute right-0 z-50 mt-3 w-[min(25rem,90vw)] overflow-hidden rounded-2xl border bg-white text-ink-900 shadow-xl">

@@ -178,9 +178,9 @@ function GridBlock({ entry, column, compact, onClick, readable }: {
 
   const content = (
     <>
-      <strong className={cn(readable ? "break-words" : "truncate", compact ? "text-[11px]" : "text-[13px]")}>{entry.title}</strong>
+      <strong title={entry.title} className={cn(readable ? "hyphens-auto overflow-hidden text-ellipsis" : "truncate", compact ? "text-[11px]" : "text-[13px]")}>{entry.title}</strong>
       {!compact && entry.subtitle && (
-        <span className={cn(readable ? "break-words text-xs" : "truncate text-[11px]", variant === "pending" && "font-bold text-danger-700")}>{entry.subtitle}</span>
+        <span title={entry.subtitle} className={cn(readable ? "hyphens-auto overflow-hidden text-ellipsis text-xs" : "truncate text-[11px]", variant === "pending" && "font-bold text-danger-700")}>{entry.subtitle}</span>
       )}
       {!compact && entry.rowSpan > 1 && <span className="tabular mt-auto text-[11px] opacity-80">{entry.start} – {entry.end}</span>}
     </>

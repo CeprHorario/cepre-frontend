@@ -17,7 +17,7 @@ export interface Coverage {
   resolvedBy: Actor | null; resolvedAt: string | null; reason: string;
 }
 export interface Review { id: number; recordId: number; recordVersion: number; result: "CONFORMING" | "OBSERVED"; comments: string | null; createdAt: string; actor: Actor; files: { id: string; generation: string; checksum: string }[] }
-export interface Grant { id: number; recordId: number; accountId: string; expiresAt: string; reason: string; revokedAt: string | null; createdAt: string; grantedBy: Actor }
+export interface Grant { id: number; recordId: number; accountId: string; accountEmail?: string | null; accountRole?: string | null; expiresAt: string; reason: string; revokedAt: string | null; createdAt: string; grantedBy: Actor }
 export interface WorkspacePolicy {
   editOpensAt: string; editDeadline: string; grant: Grant | null;
   canEdit: boolean; requiresReason: boolean; canReview: boolean;
@@ -126,6 +126,8 @@ export type ReportSummary = Record<string, number | null>;
 export interface PartsViewProps {
   role: PartRole; process: string; filters: PartFilters; rows: PartRecord[]; total: number; loading: boolean;
   busy: boolean; error: string; notice: string; selected: PartRecord | null; base: PartRecord | null;
+  /** Mensajes de la operación en curso: solo se muestran dentro de su diálogo (H08/H21). */
+  operationError: string; operationNotice: string;
   editableRecordIds: number[];
   incompleteRecordIds: number[];
   draft: RecordDraft | null; dirty: boolean; conflict: boolean; unavailable: boolean; writable: boolean; writeLimit: string;

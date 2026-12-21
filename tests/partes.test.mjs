@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { academicDate, configPayload, limaDate, limaInstant, limaTime, operationDraft, ordinaryWritable, requireReason, toDraft, updatePayload, validateRange, monitorDisplayName } from "../src/features/partes/model.ts";
+import { academicDate, configErrors, configPayload, consecutiveBlocks, emergencyOutcome, endTimeOptions, grantAccountLabel, grantExpiryError, limaDate, limaStamp, limaInstant, limaTime, operationDraft, operationTargetsFor, ordinaryWritable, requireReason, reviewCommentError, savedStateNotice, selectedPartsLabel, sortByLabel, toDraft, updatePayload, validateRange, monitorDisplayName } from "../src/features/partes/model.ts";
 
 const record = (patch = {}) => ({ id: 1, version: 3, date: "2026-10-29T00:00:00.000Z", actualStart: null, actualEnd: null, teachingStatus: "UNCONFIRMED", titularOutcome: "UNKNOWN", effectiveTeacherId: null, effectiveMonitorId: null, incidents: null, scheduledStart: "2026-10-29T12:00:00Z", editDeadline: "2026-10-29T19:30:00Z", deletedAt: null, monitorAccountId: "account", classId: "class", hourSessionId: 1, grants: [], ...patch });
 test('encabezado muestra solo al reemplazante completo y ambos monitores si es parcial',()=>{
@@ -113,4 +113,69 @@ test("habilitación excepcional exige un motivo propio por guardado, sin ruta ad
   const draft = { ...toDraft(base), actualStart: "07:03" };
   assert.throws(() => updatePayload(base, draft, false, true));
   assert.equal(updatePayload(base, { ...draft, reason: " Cambio concreto " }, false, true).reason, "Cambio concreto");
+});
+
+test("RN nuevo exige correo salvo si ya hay cobertura normal activa", () => {
+  const base = record();
+  const rn = { ...toDraft(base), classState: "RN" };
+  assert.throws(() => updatePayload(base, rn, false), /Escribe el correo/);
+  assert.throws(() => updatePayload(base, { ...rn, replacementEmail: "sin-arroba" }, false), /correo válido/);
+  const covered = { ...base, coverages: [{ kind: "TEACHER", mode: "PLANNED", status: "PENDING" }] };
+  assert.equal(updatePayload(covered, rn, false).classState, "RN");
+});
+
+test("el aviso distingue tardanza automática de cambios sin reclasificación", () => {
+  const saved = record({ classState: "T", actualStart: "2026-10-29T12:05:00Z", timingPolicy: { automaticLateness: true, latenessToleranceMinutes: 3 } });
+  assert.match(savedStateNotice("N", saved), /07:05.*3 min/);
+  assert.equal(savedStateNotice("T", saved), "");
+});
+
+test("emergencia distingue envío, duplicado y ausencia de destinatarios", () => {
+  assert.equal(emergencyOutcome({ duplicate: false, notified: 2 }).kind, "sent");
+  assert.equal(emergencyOutcome({ duplicate: true, notified: 0 }).kind, "duplicate");
+  assert.equal(emergencyOutcome({ duplicate: true, notified: 1 }).kind, "sent");
+  assert.equal(emergencyOutcome({ duplicate: false, notified: 0 }).kind, "unreached");
+});
+
+test("solo anulación y restauración requieren destinos explícitos", () => {
+  for (const action of ["cancel", "restore"]) {
+    assert.deepEqual(operationTargetsFor(action, [], 3), []);
+    assert.deepEqual(operationTargetsFor(action, [1, 2], 3), [1, 2]);
+  }
+  assert.deepEqual(operationTargetsFor("replacement", [], 3), [3]);
+  assert.deepEqual([0, 1, 2].map(selectedPartsLabel), ["Ningún parte seleccionado", "1 parte seleccionado", "2 partes seleccionados"]);
+  const base = record({ id: 3, period: 2, courseId: 1 });
+  const rows = [{ ...base, id: 8, period: 1 }, base, { ...base, id: 9, period: 3, courseId: 2 }];
+  assert.deepEqual(consecutiveBlocks(rows, base, "TEACHER").map(r => r.id), [8, 3]);
+  assert.deepEqual(consecutiveBlocks(rows, base, "MONITOR").map(r => r.id), [8, 3, 9]);
+});
+
+test("valida Observado, intervalo y vencimiento con reloj de Lima", () => {
+  assert.match(reviewCommentError("OBSERVED", " 123456789 "), /10 caracteres/);
+  assert.equal(reviewCommentError("OBSERVED", "1234567890"), "");
+  assert.equal(reviewCommentError("CONFORMING", ""), "");
+  assert.deepEqual(Object.keys(configErrors({ enabled: true, startsOn: "", endsOn: "" })), ["startsOn", "endsOn"]);
+  assert.match(configErrors({ enabled: false, startsOn: "2026-12-21", endsOn: "2026-12-20" }).endsOn, /igual o posterior/);
+  const now = Date.parse("2026-12-21T17:52:01Z");
+  assert.match(grantExpiryError("2026-12-21T12:52", now), /posterior/);
+  assert.equal(grantExpiryError("2026-12-21T12:53", now), "");
+  assert.equal(operationDraft("grant", record({ monitorAccountId: null, eligibleGrantAccounts: [{ id: "sup" }] }), null).accountId, "sup");
+});
+
+test("Fin excluye horas anteriores salvo la ya fijada y el catálogo usa orden natural", () => {
+  const options = ["07:00", "07:01", "07:02", "07:03"];
+  assert.deepEqual(endTimeOptions(options, "07:02", "07:01"), ["07:01", "07:02", "07:03"]);
+  assert.deepEqual(endTimeOptions(options, "07:02", ""), ["07:02", "07:03"]);
+  assert.deepEqual(sortByLabel([[1, "B-110"], [2, "B-2"], [3, "B-101"]]).map(([id]) => id), [2, 3, 1]);
+});
+
+test('habilitación: hora de Lima en 24 h sin segundos y cuenta sin UUID', () => {
+  assert.equal(limaStamp('2026-12-22T00:30:00.000Z'), '21/12/2026 19:30');
+  assert.equal(limaStamp(null), '—');
+  const detail = { monitorAccountId: 'm-1', eligibleGrantAccounts: [{ id: 's-1', email: 'sup@cepre.pe', role: 'supervisor' }] };
+  assert.equal(grantAccountLabel('s-1', detail), 'sup@cepre.pe · supervisión');
+  assert.equal(grantAccountLabel('m-1', detail), 'Monitor del parte');
+  assert.equal(grantAccountLabel('x-9', detail), 'Cuenta ya no asignada al parte');
+  assert.equal(grantAccountLabel('x-9', { monitorAccountId: null }), 'Cuenta habilitada');
+  assert.equal(grantAccountLabel('x-9', { monitorAccountId: null }, { accountEmail: 'sup2@cepre.pe', accountRole: 'supervisor' }), 'sup2@cepre.pe · supervisión');
 });

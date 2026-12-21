@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coverageDecision, documentLabel, noticeOpensRequests } from '../src/features/operations/coverageReview.ts';
+import { documentLabel, noticeOpensRequests, replacementNoticesChanged } from '../src/features/operations/coverageReview.ts';
+import { coverageDecision } from '../src/features/operations/requestForm.ts';
 import { noteTargets } from '../src/features/partes/model.ts';
 
 test('aprobar no exige motivo; rechazar sí, y ambos conservan la versión leída', () => {
   assert.deepEqual(coverageDecision({ version: 4 }, 'AUTHORIZED', ' '), { expectedVersion: 4, status: 'AUTHORIZED', reason: 'Reemplazo aprobado; documento pendiente del docente' });
   assert.equal(coverageDecision({ version: 4 }, 'AUTHORIZED', ' Avisó por teléfono ').reason, 'Avisó por teléfono');
+  assert.throws(() => coverageDecision({ version: 4 }, 'AUTHORIZED', ' no '), /al menos 3 caracteres/);
   assert.throws(() => coverageDecision({ version: 4 }, 'REJECTED', 'no'), /motivo del rechazo/);
+  assert.deepEqual(coverageDecision({ version: 4 }, 'REJECTED', ' Sin aviso '), { expectedVersion: 4, status: 'REJECTED', reason: 'Sin aviso' });
 });
 test('el documento es un pendiente del titular, aparte de la aprobación', () => {
   assert.equal(documentLabel({ titular: 'Ana', documentStatus: null }), 'Falta que el titular lo adjunte');
@@ -30,4 +33,15 @@ test('la observación solo distingue titular y reemplazante cuando hay reemplazo
   assert.deepEqual(labels({ ...base, coverages: [{ kind: 'MONITOR', status: 'AUTHORIZED' }] }), ['Docente', 'Alumno', 'Aula']);
   // Una nota previa del titular sigue siendo editable aunque se revierta el reemplazo.
   assert.deepEqual(labels(base, [{ target: 'TITULAR' }]), ['Docente', 'Titular', 'Alumno', 'Aula']);
+});
+
+test('un aviso de reemplazo resuelto por otra sesión refresca el panel; los demás avisos no', () => {
+  const proposed = { id: 'a', kind: 'part.replacement.proposed', resolved_at: null };
+  const other = { id: 'b', kind: 'request.created', resolved_at: null };
+  assert.equal(replacementNoticesChanged(undefined, [proposed]), false);
+  assert.equal(replacementNoticesChanged([proposed, other], [other, proposed]), false);
+  assert.equal(replacementNoticesChanged([proposed], [proposed, { ...other, id: 'c' }]), false);
+  assert.equal(replacementNoticesChanged([proposed], [{ ...proposed, resolved_at: '2026-12-21T19:00:00Z' }]), true);
+  assert.equal(replacementNoticesChanged([proposed], []), true);
+  assert.equal(replacementNoticesChanged([], [{ id: 'd', kind: 'part.replacement.resolved', resolved_at: null }]), true);
 });

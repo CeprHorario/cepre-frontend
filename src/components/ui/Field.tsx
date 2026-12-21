@@ -48,33 +48,40 @@ export function Field({ label, hint, error, required, optional, className, child
   );
 }
 
-interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
+/**
+ * Props que `Field` entrega a su control: `describedBy` se traduce a `aria-describedby`
+ * (un `aria-describedby` explícito prevalece) y no llega al DOM.
+ */
+interface ControlProps {
   invalid?: boolean;
+  describedBy?: string;
 }
+
+interface InputProps extends InputHTMLAttributes<HTMLInputElement>, ControlProps {}
 
 /** Ancho completo salvo que el llamador indique uno (w-…) */
 const widthOf = (className?: string) => (/(^|\s)(sm:|md:|lg:)?w-/.test(className ?? "") ? "" : "w-full");
 
-export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ invalid, className, ...props }, ref) {
+export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ invalid, describedBy, "aria-describedby": explicit, className, ...props }, ref) {
   return (
     <input
       ref={ref}
       aria-invalid={invalid || undefined}
+      aria-describedby={explicit ?? describedBy}
       className={cn(control, widthOf(className), "h-10", invalid ? "border-danger-600" : "border-field", className)}
       {...props}
     />
   );
 });
 
-interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
-  invalid?: boolean;
-}
+interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement>, ControlProps {}
 
-export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select({ invalid, className, children, ...props }, ref) {
+export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select({ invalid, describedBy, "aria-describedby": explicit, className, children, ...props }, ref) {
   return (
     <select
       ref={ref}
       aria-invalid={invalid || undefined}
+      aria-describedby={explicit ?? describedBy}
       className={cn(control, widthOf(className), "h-10 cursor-pointer pr-8", invalid ? "border-danger-600" : "border-field", className)}
       {...props}
     >
@@ -83,15 +90,14 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
   );
 });
 
-interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
-  invalid?: boolean;
-}
+interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement>, ControlProps {}
 
-export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea({ invalid, className, ...props }, ref) {
+export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea({ invalid, describedBy, "aria-describedby": explicit, className, ...props }, ref) {
   return (
     <textarea
       ref={ref}
       aria-invalid={invalid || undefined}
+      aria-describedby={explicit ?? describedBy}
       className={cn(control, "w-full min-h-24 py-2.5", invalid ? "border-danger-600" : "border-field", className)}
       {...props}
     />
