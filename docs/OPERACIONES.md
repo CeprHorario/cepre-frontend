@@ -51,9 +51,18 @@ Los endpoints administrativos son `GET /class-session-records/weeks/planning`, `
 
 La plantilla es común para todos los docentes del proceso, con todos sus turnos y bloques inicialmente en No disponible. Incluye únicamente Guía y Disponibilidad; los nombres y curso de la guía son referencias editables y no deciden el destino. Se descarga como `Disponibilidad_<proceso>.xlsx`. El formato condicional colorea Disponible de verde y No disponible de gris, también para valores booleanos. Se leen los valores, nunca los colores. Cambios en identificadores de bloques, turnos u horas se señalan como errores; una plantilla de otro proceso o incompleta se rechaza. La carga individual identifica al docente mediante el panel autorizado. La previsualización devuelve `{ process, teacherId, teacher: { id, name, course }, rows, intervals, valid }`; nombre y curso de destino provienen de la base, no del Excel. Un modal final exige confirmar el nombre, curso y proceso antes de reemplazar su disponibilidad. Se conservan asignaciones y se normalizan tiempos coincidentes. Un docente solo puede cargar para sí mismo; administración selecciona el destinatario.
 
+## Reemplazos registrados en el parte
+
+Cuando un reemplazo de docente se registra en el parte sin solicitud previa, aprobación y documento son pasos independientes:
+
+- **RN con correo.** Queda provisional. Administración recibe «Reemplazo sin solicitud en el sistema: requiere tu aprobación» (o que hay una solicitud en trámite) y lo aprueba o rechaza en `/admin/solicitudes`, sección «Reemplazos registrados en el parte». El titular recibe el aviso de adjuntar su documento y lo presenta en «Documentos pendientes de tus reemplazos», antes o después de la aprobación. Aprobar no cierra ese pendiente. Rechazar devuelve el bloque a «Sin registrar», salvo que ya tenga horas reales: esos hechos se conservan y se corrigen en el parte. El RN no abre incidencia.
+- **RE.** Supervisión o administración lo registran y queda autorizado. Se avisa a administración y supervisión, y al titular por su documento. Si el titular no tenía una solicitud para esos bloques, se abre una incidencia «Inasistencia sin aviso: reemplazo de emergencia» en estado pendiente: no es una falta confirmada y administración la resuelve con un motivo. Hay una por titular, salón y jornada; registrar más bloques o revocar el RE agrega eventos a su historial. Sin DNI válido no se abre y el aviso lo indica.
+
+`GET /operations/coverage-review` (solo administración) lista los reemplazos por aprobar y los aprobados sin documento. La decisión usa `POST /class-session-records/replacements/:id/resolve` con la versión del parte.
+
 ## Observaciones e historial
 
-Las observaciones de docente se vinculan al DNI de quien dicta el bloque. Las de alumnos requieren nombres y apellidos; las de aula no generan antecedentes personales de docentes. Las observaciones de monitores y supervisores utilizan formularios separados. El supervisor solo registra hechos de sus monitores en el día actual de Lima. Docentes, monitores y supervisores no consultan antecedentes propios.
+Las observaciones de docente se vinculan al DNI de quien dicta el bloque. Con reemplazo, el editor distingue «Reemplazante» (`TEACHER`) y «Titular» (`TITULAR`), y cada observación va al historial de su docente. Las de alumnos requieren nombres y apellidos; las de aula no generan antecedentes personales de docentes. Las observaciones de monitores y supervisores utilizan formularios separados. El supervisor solo registra hechos de sus monitores en el día actual de Lima. Docentes, monitores y supervisores no consultan antecedentes propios.
 
 Los reportes separan antecedentes personales, observaciones de bloques, solicitudes y seguimiento del personal. Exportan datos registrados y minutos reales de la configuración; no calculan sanciones ni inventan justificaciones. El histórico por DNI conserva los procesos anteriores.
 # Anexos y validación de solicitudes

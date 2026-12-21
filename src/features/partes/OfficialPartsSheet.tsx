@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode 
 import { FiAlertTriangle, FiArrowUp, FiCalendar, FiCheck, FiClock, FiEdit2, FiGrid, FiImage, FiInfo, FiMaximize, FiMoreHorizontal, FiPlus, FiRepeat, FiTrash2, FiUser, FiUsers, FiUserX } from 'react-icons/fi';
 import { Dialog } from '@/components/ui/Overlay';
 import { Button, ButtonLink } from '@/components/ui/Button';
-import { editorDraft, limaTime, toDraft, monitorDisplayName } from './model';
+import { editorDraft, limaTime, noteTargets, toDraft, monitorDisplayName } from './model';
 import type { ClassState, PartEditor, PartRecord, PartsViewProps, Slot } from './types';
 import type { PartObservation } from './ObservationsEditor';
 import { CAPTURE_ACCEPT, captureFileFromClipboard, toCaptureImage } from './captureImage';
@@ -13,8 +13,7 @@ const states: { code: ClassState | ''; label: string; icon: typeof FiCheck }[] =
   { code: 'N', label: 'Normal', icon: FiCheck }, { code: 'T', label: 'Tardanza', icon: FiClock }, { code: 'SD', label: 'Sin docente', icon: FiUserX },
   { code: 'RN', label: 'Reemplazo normal', icon: FiRepeat }, { code: 'RE', label: 'Emergencia', icon: FiAlertTriangle }, { code: '', label: 'Sin registrar', icon: FiPlus },
 ];
-const noteLabels = { TEACHER: 'Docente', STUDENT: 'Alumno', CLASSROOM: 'Aula' };
-const noteIcons = { TEACHER: FiUser, STUDENT: FiUsers, CLASSROOM: FiGrid };
+const noteIcons = { TEACHER: FiUser, TITULAR: FiUserX, STUDENT: FiUsers, CLASSROOM: FiGrid };
 const initials = (text: string) => text.split(/\s+/).slice(0, 2).map(word => word[0] ?? '').join('').toUpperCase();
 const courses:Record<string,{code:string;tone:number}>={'Razonamiento matemático':{code:'RM',tone:0},'Biología':{code:'BIO',tone:1},'Matemática':{code:'MAT',tone:2},'Filosofía':{code:'FIL',tone:3}};
 const avatarTone=(name:string)=>[...name].reduce((hash,char)=>(hash+char.charCodeAt(0))%4,0);
@@ -39,9 +38,10 @@ function Help({ text, children }: { text: string; children: ReactNode }) {
   </span>;
 }
 
-function NotesComposer({ value, disabled, onChange, entry, setEntry }: { value: PartObservation[]; disabled: boolean; onChange: (notes: PartObservation[]) => void; entry:PartObservation|null; setEntry:(entry:PartObservation|null)=>void }) {
+function NotesComposer({ value, targets, disabled, onChange, entry, setEntry }: { value: PartObservation[]; targets: ReturnType<typeof noteTargets>; disabled: boolean; onChange: (notes: PartObservation[]) => void; entry:PartObservation|null; setEntry:(entry:PartObservation|null)=>void }) {
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
+  const labelOf = (target: PartObservation['target']) => targets.find(item => item.target === target)?.label ?? 'Docente titular';
   const confirm = () => {
     if (!entry || entry.description.trim().length < 3) { setError('Escribe al menos 3 caracteres en la descripción.'); return; }
     if (entry.target === 'STUDENT' && (!entry.firstName?.trim() || !entry.lastName?.trim())) { setError('Completa los nombres y apellidos del alumno.'); return; }
@@ -52,14 +52,14 @@ function NotesComposer({ value, disabled, onChange, entry, setEntry }: { value: 
     <div className="part-notes-toolbar"><span>{value.length} de 20 observaciones</span><Button size="sm" variant="secondary" disabled={disabled || !!entry || value.length >= 20} onClick={() => { setEntry({ id: crypto.randomUUID(), target: 'TEACHER', description: '' }); setError(''); setFeedback(''); }}><FiPlus />Añadir observación</Button></div>
     {entry && <fieldset className="part-composer" disabled={disabled}>
       <legend className="sr-only">Compositor de observación</legend>
-      <div className="part-type-switch">{(['TEACHER', 'STUDENT', 'CLASSROOM'] as const).map(target => { const Icon = noteIcons[target]; return <label key={target}><input type="radio" name="part-note-type" checked={entry.target === target} onChange={() => setEntry({ ...entry, target })} /><span><Icon />{noteLabels[target]}</span></label>; })}</div>
+      <div className="part-type-switch">{targets.map(({ target, label }) => { const Icon = noteIcons[target]; return <label key={target}><input type="radio" name="part-note-type" checked={entry.target === target} onChange={() => setEntry({ ...entry, target })} /><span><Icon />{label}</span></label>; })}</div>
       {entry.target === 'STUDENT' && <div className="part-student-names"><label>Nombres<input value={entry.firstName ?? ''} maxLength={128} onChange={event => setEntry({ ...entry, firstName: event.target.value })} /></label><label>Apellidos<input value={entry.lastName ?? ''} maxLength={128} onChange={event => setEntry({ ...entry, lastName: event.target.value })} /></label></div>}
       <label className="sr-only" htmlFor="part-note-description">Descripción de la observación</label><textarea id="part-note-description" maxLength={2000} value={entry.description} onChange={event => setEntry({ ...entry, description: event.target.value })} />
       {error && <p role="alert">{error}</p>}
       <div className="part-composer-actions"><Button size="sm" variant="secondary" onClick={() => setEntry(null)}>Cancelar</Button><Button size="sm" className="primary" aria-label="Confirmar observación en el borrador" onClick={confirm}><FiCheck />Confirmar observación</Button></div>
     </fieldset>}
     <div className="part-notes-list">{[...value].sort((a,b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).map(note => { const Icon = noteIcons[note.target]; return <article key={note.id} className="part-note-card">
-      <span className={`part-note-type ${note.target.toLowerCase()}`}><Icon /></span><div className="part-note-copy"><div><strong>{note.target === 'STUDENT' ? `${note.firstName ?? ''} ${note.lastName ?? ''}` : noteLabels[note.target]}</strong><time>{noteTime(note)}</time></div><p>{note.description}</p></div>
+      <span className={`part-note-type ${note.target.toLowerCase()}`}><Icon /></span><div className="part-note-copy"><div><strong>{note.target === 'STUDENT' ? `${note.firstName ?? ''} ${note.lastName ?? ''}` : labelOf(note.target)}</strong><time>{noteTime(note)}</time></div><p>{note.description}</p></div>
       <div className="part-note-actions"><button className="part-icon-button" aria-label="Editar observación" disabled={disabled || !!entry} onClick={() => { setEntry({ ...note }); setError(''); setFeedback(''); }}><FiEdit2 /></button><button className="part-icon-button" aria-label="Quitar observación del borrador" disabled={disabled || !!entry} onClick={() => { onChange(value.filter(item => item.id !== note.id)); setFeedback('Observación quitada del borrador. Guarda para aplicar.'); }}><FiTrash2 /></button></div>
     </article>; })}{!value.length && <p className="part-notes-empty">Sin observaciones</p>}</div>
     {feedback && <p className="part-local-feedback" role="status">{feedback}</p>}
@@ -204,8 +204,8 @@ export function OfficialPartsSheet({ p, onMore, onFollowup, onTools }: { p: Part
       {p.error && <p className="part-editor-error" role="alert">{p.error}</p>}
       {row && draft && <fieldset className="part-editor-body" disabled={p.busy || !p.writable}>
         {editor === 'hours' && <><div className="part-time-grid">{(['actualStart','actualEnd'] as const).map((field,i)=><label key={field}>{i===0?'Inicio':'Fin'}<select value={draft[field]} onChange={event=>p.onDraft({[field]:event.target.value})}><option value="">Sin registrar</option>{blockTimeOptions(row).map(time=><option key={time} value={time}>{time}</option>)}</select></label>)}</div><p className="part-scheduled-line"><FiClock />Programado: {limaTime(row.scheduledStart)} – {limaTime(row.scheduledEnd)} · descanso permitido: {row.timingPolicy?.breakMinutes??5} min</p>{!validHours && <p role="alert" className="part-editor-error">El fin no puede ser anterior al inicio.</p>}</>}
-        {editor === 'state' && <><div className="part-state-grid">{states.filter(state => state.code).map(state => { const Icon = state.icon; return <label key={state.code} className={`part-state-option ${state.code.toLowerCase() || 'empty'}`}><input type="radio" name="part-class-state" checked={draft.classState === state.code} onChange={() => {if(state.code==='RE'){setEmergency(row);return;}p.onDraft({ classState: state.code });}} /><span><i><Icon /></i><strong>{state.label}</strong><small>{state.code || '—'}</small></span></label>; })}</div>{draft.classState==='RN' && <div className="part-replace-panel"><label>Correo del docente reemplazante<input type="email" maxLength={254} placeholder="docente@correo.edu" value={draft.replacementEmail || coverage?.personSnapshot.email || ''} onChange={event => p.onDraft({ replacementEmail: event.target.value })} /></label><p>{coverage && !draft.replacementEmail ? coverage.status === 'PENDING' ? 'RN provisional: el titular debe presentar el documento para su revisión' : 'Cobertura autorizada; la ejecución se registra por separado' : 'Se registrará RN provisional con este docente. Queda pendiente el documento del titular y su aprobación administrativa.'}</p></div>}<span className="sr-only">{selectedState?.label}</span></>}
-        {editor === 'observations' && <NotesComposer key={row.id} value={draft.structuredObservations} entry={p.noteComposer} setEntry={p.onNoteComposer} disabled={p.busy || !p.writable} onChange={structuredObservations => p.onDraft({ structuredObservations })} />}
+        {editor === 'state' && <><div className="part-state-grid">{states.filter(state => state.code).map(state => { const Icon = state.icon; return <label key={state.code} className={`part-state-option ${state.code.toLowerCase() || 'empty'}`}><input type="radio" name="part-class-state" checked={draft.classState === state.code} onChange={() => {if(state.code==='RE'){setEmergency(row);return;}p.onDraft({ classState: state.code });}} /><span><i><Icon /></i><strong>{state.label}</strong><small>{state.code || '—'}</small></span></label>; })}</div>{draft.classState==='RN' && <div className="part-replace-panel"><label>Correo del docente reemplazante<input type="email" maxLength={254} placeholder="docente@correo.edu" value={draft.replacementEmail || coverage?.personSnapshot.email || ''} onChange={event => p.onDraft({ replacementEmail: event.target.value })} /></label><p>{coverage && !draft.replacementEmail ? coverage.status === 'PENDING' ? 'RN provisional: pendiente de aprobación administrativa y del documento del titular' : 'Cobertura autorizada; la ejecución se registra por separado' : 'Se registrará RN provisional con este docente. Administración recibirá el aviso para aprobarlo y el titular deberá adjuntar su documento.'}</p></div>}<span className="sr-only">{selectedState?.label}</span></>}
+        {editor === 'observations' && <NotesComposer key={row.id} targets={noteTargets(row, draft.structuredObservations)} value={draft.structuredObservations} entry={p.noteComposer} setEntry={p.onNoteComposer} disabled={p.busy || !p.writable} onChange={structuredObservations => p.onDraft({ structuredObservations })} />}
         {(editor === 'initial' || editor === 'final') && <CaptureEditor p={p} slot={editor} onZoom={onZoom} />}
         {p.requiresReason && <label className="part-reason">Motivo de esta operación<textarea required minLength={3} maxLength={2000} value={draft.reason} onChange={event => p.onDraft({ reason: event.target.value })} /></label>}
       </fieldset>}

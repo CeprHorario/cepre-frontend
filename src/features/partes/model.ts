@@ -1,4 +1,5 @@
 import type { Operation, OperationDraft, OperationalConfig, PartEditor, PartRecord, RecordDraft } from "./types.ts";
+import type { PartObservation } from './ObservationsEditor.tsx';
 export function monitorDisplayName(records: PartRecord[]) {
   return [...new Set(records.map(record => record.coverages?.find(c=>c.kind==='MONITOR'&&c.status==='AUTHORIZED')?.personSnapshot.name || record.effectiveSnapshot?.MONITOR?.name || record.snapshot?.monitor?.name || record.snapshot?.monitor?.email || 'Sin monitor'))].join(' / ') || 'Sin monitor';
 }
@@ -66,6 +67,14 @@ export function validateRange(from: string, to: string) {
   const span = Date.parse(to) - Date.parse(from);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || !Number.isFinite(span) || span < 0 || span > 93 * 86400000) throw new Error("El rango debe ser válido y no superar 93 días.");
 }
+/** Con reemplazante, la observación distingue a quién se refiere: cada una va al historial de su docente. */
+export function noteTargets(record: Pick<PartRecord, 'titularTeacherId' | 'effectiveTeacherId' | 'coverages'>, notes: Pick<PartObservation, 'target'>[] = []) {
+  const replaced = !!record.titularTeacherId && ((!!record.effectiveTeacherId && record.effectiveTeacherId !== record.titularTeacherId) || record.coverages.some(c => c.kind === 'TEACHER' && ['PENDING', 'AUTHORIZED'].includes(c.status)));
+  const targets: { target: PartObservation['target']; label: string }[] = [{ target: 'TEACHER', label: replaced ? 'Reemplazante' : 'Docente' }];
+  if (replaced || notes.some(note => note.target === 'TITULAR')) targets.push({ target: 'TITULAR', label: 'Titular' });
+  return [...targets, { target: 'STUDENT' as const, label: 'Alumno' }, { target: 'CLASSROOM' as const, label: 'Aula' }];
+}
+
 export function operationDraft(action: Operation, record: PartRecord | null, config: OperationalConfig | null): OperationDraft {
   return { action, operationId: crypto.randomUUID(), reason: "", kind: "TEACHER", personId: "", mode: "EMERGENCY", coverageId: "", status: "AUTHORIZED", grantId: "", accountId: record?.monitorAccountId ?? "", expiresAt: "", date: "", classId: record?.classId ?? "", hourSessionId: record ? String(record.hourSessionId) : "",
     enabled: config?.enabled ?? false, startsOn: config?.startsOn ? academicDate(config.startsOn) : "", endsOn: config?.endsOn ? academicDate(config.endsOn) : "", latenessToleranceMinutes: config?.latenessToleranceMinutes?.toString() ?? "", replacementWaitMinutes: config?.replacementWaitMinutes?.toString() ?? "", alertThresholdMinutes: config?.alertThresholdMinutes?.toString() ?? "", continuityGapMinutes: config?.continuityGapMinutes?.toString() ?? "", escalationDelayMinutes: config?.escalationDelayMinutes?.toString() ?? '' };

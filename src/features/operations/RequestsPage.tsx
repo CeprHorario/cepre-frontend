@@ -3,6 +3,7 @@ import { FiFileText, FiClock, FiCheckCircle, FiAlertCircle, FiXCircle, FiDownloa
 import './requests-workspace.css';
 import {ReplacementRequestForm,type PendingDocument} from './ReplacementRequestForm';
 import {RequestPdfViewer,requestPdf} from './RequestPdfViewer';
+import { CoverageReviewPanel } from './CoverageReviewPanel';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, apiErrorMessage } from '@/api/client';
@@ -50,8 +51,9 @@ function RequestsWorkspace(){
   const validDecision=busy||reason.trim().length<3;
   return <SimpleLayout crumbs={[{label:'Panel',to:user?ROLE_HOME[user.role]:'/'},{label:'Solicitudes y reemplazos'}]}>
     <main className="task-workspace requests-workspace mx-auto w-full max-w-[1600px] space-y-5 p-4 sm:p-6">
-      <div className="requests-heading flex flex-wrap items-start justify-between gap-4"><div><span className="requests-eyebrow"><FiFileText aria-hidden="true"/> SEGUIMIENTO DE SOLICITUDES</span><h1 className="font-display text-2xl font-bold">Solicitudes y reemplazos</h1><p className="mt-2 text-sm text-ink-500">El reemplazo se aplica únicamente cuando el administrador aprueba el permiso.</p></div>{!readOnly&&user?.role!=='administrador'&&<Button onClick={()=>{setEditing(null);setCoverage(null);setCreating(true);}}>Solicitar reemplazo</Button>}</div>
+      <div className="requests-heading flex flex-wrap items-start justify-between gap-4"><div><span className="requests-eyebrow"><FiFileText aria-hidden="true"/> SEGUIMIENTO DE SOLICITUDES</span><h1 className="font-display text-2xl font-bold">Solicitudes y reemplazos</h1><p className="mt-2 text-sm text-ink-500">El reemplazo solicitado se aplica cuando el administrador aprueba el permiso. Los registrados en el parte requieren aprobación y el documento del titular.</p></div>{!readOnly&&user?.role!=='administrador'&&<Button onClick={()=>{setEditing(null);setCoverage(null);setCreating(true);}}>Solicitar reemplazo</Button>}</div>
       {!!pending.data?.length&&<section className="rounded-xl border border-amber-200 bg-amber-50 p-5"><h2 className="font-bold">Documentos pendientes de tus reemplazos</h2><p className="mt-1 text-sm">Estas coberturas ya figuran en el parte y requieren su sustento documental.</p><ul className="mt-3 space-y-2">{pending.data.map(c=><li className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white p-3 text-sm" key={c.operationId}><span>{c.classroom} · {c.date.slice(0,10)} · {c.mode==='EMERGENCY'?'Emergencia':'RN provisional'}</span><Button size="sm" onClick={()=>{setCoverage(c);setEditing(null);setCreating(true);}}>Presentar documento</Button></li>)}</ul></section>}
+      {user?.role==='administrador'&&<CoverageReviewPanel/>}
       <section className="requests-toolbar"><div><h2>Registro de reemplazos</h2><p>{list.isPending?'Consultando solicitudes…':`${list.data?.total??0} solicitudes${status?' con este estado':''}`} · Proceso actual</p></div><Field label="Estado de la solicitud">{p=><Select {...p} value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}><option value="">Todos los estados</option>{Object.entries(states).map(([key,label])=><option key={key} value={key}>{label}</option>)}</Select>}</Field></section>
       {(error||list.error)&&<p role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">{error||apiErrorMessage(list.error)}</p>}
       <div className="overflow-x-auto rounded-2xl border border-line bg-white"><table className="requests-table w-full text-left text-sm"><thead className="bg-marino-900 text-white"><tr>{['Emisión y reemplazo','Solicitante y cobertura','Revisión y permiso','Documentos','Acciones'].map(t=><th key={t} className="border-r border-white/20 p-4">{t}</th>)}</tr></thead><tbody>

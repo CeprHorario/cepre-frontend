@@ -5,6 +5,7 @@ import { FiBell, FiCheck } from 'react-icons/fi';
 import { api, apiErrorMessage } from '@/api/client';
 import { ROLE_HOME, useAuth } from '@/auth/AuthProvider';
 import { useNotifications } from './useNotifications';
+import { noticeOpensRequests } from './coverageReview';
 
 export function NotificationBell() {
   const { user } = useAuth();
@@ -34,7 +35,7 @@ export function NotificationBell() {
       {error && <p role="alert">{error}</p>}
       <div className="max-h-96 overflow-auto">
         {notices.data?.data.map(n => {
-          const isPart = Boolean(n.kind?.startsWith('part.'));
+          const isPart = !noticeOpensRequests(n.kind, user.role);
           const target = isPart ? `${ROLE_HOME[user.role]}/partes` : `${ROLE_HOME[user.role]}/solicitudes`;
           return <article key={n.id} className={`border-b p-4 ${n.resolved_at ? 'opacity-60' : 'bg-amber-50/50'}`}>
             <div className="flex gap-3">
