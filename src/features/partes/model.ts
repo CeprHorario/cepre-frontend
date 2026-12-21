@@ -39,8 +39,8 @@ export function toDraft(record: PartRecord): RecordDraft {
  * correo + estado + clave idempotente, sin arrastrar horas o notas de la fila.
  * `requiresReason` cubre administración y habilitación excepcional de M/S.
  */
-export const RN_EMAIL_REQUIRED = "Escribe el correo del docente reemplazante.";
-export const RN_EMAIL_INVALID = "Escribe un correo válido del docente reemplazante.";
+export const RN_EMAIL_REQUIRED = "Elige el docente reemplazante.";
+export const RN_EMAIL_INVALID = "El reemplazante elegido no tiene un correo válido.";
 /**
  * RN sin cobertura previa necesita el correo del reemplazante (la propuesta).
  * Con una cobertura RN pendiente o autorizada, el estado ya figura y el correo es opcional.
@@ -173,6 +173,11 @@ export function validateRange(from: string, to: string) {
   const span = Date.parse(to) - Date.parse(from);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || !Number.isFinite(span) || span < 0 || span > 93 * 86400000) throw new Error("El rango debe ser válido y no superar 93 días.");
 }
+/** Sin disponibilidad cargada no se sabe si puede: se ofrece, pero marcado. */
+export function candidateLabel(person: { name: string; email: string; availabilityRegistered?: boolean }) {
+  return `${person.name ? `${person.name} · ` : ''}${person.email}${person.availabilityRegistered === false ? ' · disponibilidad sin registrar' : ''}`;
+}
+
 /** Con reemplazante, la observación distingue a quién se refiere: cada una va al historial de su docente. */
 export function noteTargets(record: Pick<PartRecord, 'titularTeacherId' | 'effectiveTeacherId' | 'coverages'>, notes: Pick<PartObservation, 'target'>[] = []) {
   const replaced = !!record.titularTeacherId && ((!!record.effectiveTeacherId && record.effectiveTeacherId !== record.titularTeacherId) || record.coverages.some(c => c.kind === 'TEACHER' && ['PENDING', 'AUTHORIZED'].includes(c.status)));

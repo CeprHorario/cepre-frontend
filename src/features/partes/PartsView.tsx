@@ -4,7 +4,7 @@ import { Button, ButtonLink } from "@/components/ui/Button";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/Field";
 import { Dialog } from "@/components/ui/Overlay";
 import { plural } from "@/lib/format";
-import { academicDate, configErrors, grantAccountLabel, grantExpiryError, limaLocalInput, limaStamp, limaTime, naturalCompare, OBSERVED_MIN, reviewCommentError, selectedPartsLabel, sortByLabel, toDraft } from "./model";
+import { academicDate, candidateLabel, configErrors, grantAccountLabel, grantExpiryError, limaLocalInput, limaStamp, limaTime, naturalCompare, OBSERVED_MIN, reviewCommentError, selectedPartsLabel, sortByLabel, toDraft } from "./model";
 import type { ClassState, Operation, OperationDraft, PartFilters, PartRecord, PartsViewProps, PersonKind, RecordDraft, Slot } from "./types";
 import "./partes.css";
 
@@ -130,7 +130,7 @@ function PeoplePicker({ p, kind, value, onChange, disabled, label, empty = "Sin 
   const effective = selected?.effectiveSnapshot[kind];
   [titular, effective].forEach(person => { if (person) reference.set(person.id, person.name || person.email); });
   selected?.coverages.filter(c => c.kind === kind).forEach(c => reference.set(c.personSnapshot.id, c.personSnapshot.name || c.personSnapshot.email));
-  const available = new Map<string, string>(active ? p.people.map(person => [person.id, `${person.name || person.email}${person.name ? ` · ${person.email}` : ""}`]) : []);
+  const available = new Map<string, string>(active ? p.people.map(person => [person.id, candidateLabel(person)]) : []);
   available.forEach((_, id) => reference.delete(id));
   if (value && !reference.has(value) && !available.has(value)) reference.set(value, `Persona seleccionada: ${value}`);
   const eligible = (id: string) => !replacement || (available.has(id) && id !== titular?.id);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { documentLabel, noticeOpensRequests, replacementNoticesChanged } from '../src/features/operations/coverageReview.ts';
 import { coverageDecision } from '../src/features/operations/requestForm.ts';
-import { noteTargets } from '../src/features/partes/model.ts';
+import { candidateLabel, noteTargets } from '../src/features/partes/model.ts';
 
 test('aprobar no exige motivo; rechazar sí, y ambos conservan la versión leída', () => {
   assert.deepEqual(coverageDecision({ version: 4 }, 'AUTHORIZED', ' '), { expectedVersion: 4, status: 'AUTHORIZED', reason: 'Reemplazo aprobado; documento pendiente del docente' });
@@ -22,6 +22,12 @@ test('el aviso de reemplazo lleva al admin y al titular a Solicitudes; los demá
   assert.equal(noticeOpensRequests('part.replacement.document', 'profesor'), true);
   assert.equal(noticeOpensRequests('part.emergency.registered', 'administrador'), false);
   assert.equal(noticeOpensRequests('REPLACEMENT_APPROVED', 'profesor'), true);
+});
+test('el candidato sin disponibilidad cargada se ofrece marcado', () => {
+  const person = { name: 'Ana', email: 'ana@test.invalid' };
+  assert.equal(candidateLabel(person), 'Ana · ana@test.invalid');
+  assert.equal(candidateLabel({ ...person, name: '', availabilityRegistered: true }), 'ana@test.invalid');
+  assert.equal(candidateLabel({ ...person, availabilityRegistered: false }), 'Ana · ana@test.invalid · disponibilidad sin registrar');
 });
 test('la observación solo distingue titular y reemplazante cuando hay reemplazo', () => {
   const base = { titularTeacherId: 'a', effectiveTeacherId: null, coverages: [] };

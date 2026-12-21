@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { api, qs } from '@/api/client';
 import { useAuth } from '@/auth/AuthProvider';
-export interface RequestPerson {id:string;name:string;email:string;dni:string|null;code:string;role:string;classId:string|null;classroom:string|null;course:string|null;area:string|null;areaId:number|null;shiftId:number|null;shift:string|null;supervisor:string|null}
+export interface RequestPerson {availabilityRegistered?:boolean;id:string;name:string;email:string;dni:string|null;code:string;role:string;classId:string|null;classroom:string|null;course:string|null;area:string|null;areaId:number|null;shiftId:number|null;shift:string|null;supervisor:string|null}
 export interface OperationsContext { accountId:string;process:string;role:string;name:string;profile?:RequestPerson;shifts?:{id:number;name:string}[] }
 export interface WorkBlock {hourSessionId:number;period:number;shiftId?:number;classId?:string|null;className:string;course:string;start:string;end:string}
 export interface RequestSummary {address?:string;district?:string;cui?:string;applicant:RequestPerson;replacement:RequestPerson;full:boolean;classroom:string;course:string;shift:string;start:string;end:string}

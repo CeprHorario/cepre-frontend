@@ -18,7 +18,7 @@ async (page,h)=>{
   const before=await read(1);
   await h.openEditor(1,'state');
   await dialog().getByRole('radio',{name:'Reemplazo normal RN',exact:true}).check();
-  await dialog().getByLabel('Correo del docente reemplazante').fill('reemplazante@browser.invalid');
+  await dialog().getByLabel('Docente reemplazante').selectOption('reemplazante@browser.invalid');
   const proposal=await waitResponse('class-session-records/1','PATCH',()=>dialog().getByRole('button',{name:'Guardar',exact:true}).click());
   check(proposal.status()===200,'Propuesta HTTP '+proposal.status()+' '+await proposal.text());
   const pending=await read(1);

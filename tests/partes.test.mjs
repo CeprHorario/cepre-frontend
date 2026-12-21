@@ -118,7 +118,7 @@ test("habilitación excepcional exige un motivo propio por guardado, sin ruta ad
 test("RN nuevo exige correo salvo si ya hay cobertura normal activa", () => {
   const base = record();
   const rn = { ...toDraft(base), classState: "RN" };
-  assert.throws(() => updatePayload(base, rn, false), /Escribe el correo/);
+  assert.throws(() => updatePayload(base, rn, false), /Elige el docente reemplazante/);
   assert.throws(() => updatePayload(base, { ...rn, replacementEmail: "sin-arroba" }, false), /correo válido/);
   const covered = { ...base, coverages: [{ kind: "TEACHER", mode: "PLANNED", status: "PENDING" }] };
   assert.equal(updatePayload(covered, rn, false).classState, "RN");
