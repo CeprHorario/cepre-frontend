@@ -5,6 +5,7 @@ import { toast } from 'react-toastify';
 import { AuthApi } from "@/api/services";
 import { keys, useMe, useSystemStatus } from "@/api/queries";
 import type { CurrentUser, Role, SystemStatus } from "@/api/types";
+import { sessionEnded } from "./sessionErrors";
 
 export const ROLE_HOME: Record<Role, string> = {
   administrador: "/admin",
@@ -27,6 +28,9 @@ export const ROLE_LABEL: Record<Role, string> = {
 interface AuthContextValue {
   user: CurrentUser | null;
   loading: boolean;
+  /** La verificación de sesión falló por conexión o servidor (no por 401): se conserva el usuario. */
+  connectionLost: boolean;
+  retryConnection: () => void;
   status: SystemStatus | undefined;
   loginWithGoogle: () => void;
   loggingIn: boolean;
@@ -99,6 +103,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }, 800);
   }, []);
 
+  const refetchMe = me.refetch;
+  const retryConnection = useCallback(() => { void refetchMe(); }, [refetchMe]);
+
   const logout = useCallback(() => {
     if (!window.dispatchEvent(new Event(BEFORE_LOGOUT_EVENT, { cancelable: true }))) {
       toast.warn('Guarda o descarta los pendientes de partes antes de cerrar sesión.');
@@ -110,15 +117,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthContextValue>(
     () => ({
-      user: me.isError ? null : (me.data ?? null),
+      // Solo un 401 cierra la sesión; ante otro fallo se mantiene el último usuario confirmado.
+      user: sessionEnded(me.error) ? null : (me.data ?? null),
       loading: me.isLoading,
+      connectionLost: me.isError && !sessionEnded(me.error),
+      retryConnection,
       status: status.data,
       loginWithGoogle,
       loggingIn,
       loginError,
       logout,
     }),
-    [me.data, me.isLoading, me.isError, status.data, loginWithGoogle, loggingIn, loginError, logout],
+    [me.data, me.isLoading, me.isError, me.error, retryConnection, status.data, loginWithGoogle, loggingIn, loginError, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

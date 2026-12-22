@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captureFileFromClipboard, detectImageFormat, safeCaptureName } from '../src/features/partes/captureImage.ts';
+import { captureFileFromClipboard, captureSize, detectImageFormat, safeCaptureName } from '../src/features/partes/captureImage.ts';
 
 const bytes = (...parts) => new Uint8Array(parts.flatMap(p => (typeof p === 'string' ? [...p].map(c => c.charCodeAt(0)) : p)));
 
@@ -106,4 +106,13 @@ test('si getAsFile falla, usa la lista files', () => {
   const copied = new File([SAMPLES.png], 'pizarra.png', { type: 'image/png' });
   const broken = { kind: 'file', type: 'image/png', getAsFile: () => null };
   assert.equal(captureFileFromClipboard({ items: [broken], files: [copied] }, now).name, 'pizarra.png');
+});
+
+test('captureSize reduce al lado mayor de 1920 px, conserva la proporción y nunca agranda', () => {
+  assert.deepEqual(captureSize(3840, 2160), { width: 1920, height: 1080 });
+  assert.deepEqual(captureSize(2560, 1440), { width: 1920, height: 1080 });
+  assert.deepEqual(captureSize(1080, 2400), { width: 864, height: 1920 });
+  assert.deepEqual(captureSize(1920, 1080), { width: 1920, height: 1080 });
+  assert.deepEqual(captureSize(800, 600), { width: 800, height: 600 });
+  assert.deepEqual(captureSize(8000, 2), { width: 1920, height: 1 });
 });

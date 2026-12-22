@@ -1,9 +1,21 @@
 /** Capturas de parte: cualquier imagen menos GIF (archivo, arrastre o pegado), convertida a WebP en el navegador. */
 export const CAPTURE_MAX_BYTES = 10 * 1024 * 1024;
 export const CAPTURE_MAX_INPUT_BYTES = 25 * 1024 * 1024;
-export const CAPTURE_MAX_SIDE = 4096;
+/** Lado mayor con que se sube la captura: legible como pantalla Full HD y mucho más liviana. */
+export const CAPTURE_MAX_SIDE = 1920;
+/** Lado mayor que se acepta de entrada; las más grandes se reducen a CAPTURE_MAX_SIDE. */
+export const CAPTURE_MAX_INPUT_SIDE = 8192;
 export const CAPTURE_ACCEPT = 'image/*';
-export const CAPTURE_WEBP_QUALITY = 0.9;
+export const CAPTURE_WEBP_QUALITY = 0.82;
+/** Si la captura aún pesa más que esto, se recodifica con CAPTURE_WEBP_FALLBACK_QUALITY. */
+export const CAPTURE_TARGET_BYTES = 800 * 1024;
+export const CAPTURE_WEBP_FALLBACK_QUALITY = 0.7;
+
+/** Tamaño de salida: conserva la proporción y nunca agranda la imagen. */
+export function captureSize(width: number, height: number, max = CAPTURE_MAX_SIDE): { width: number; height: number } {
+  const scale = Math.min(1, max / Math.max(width, height));
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
 
 export type ImageFormat = 'png' | 'jpeg' | 'webp' | 'gif' | 'bmp' | 'heic' | 'avif' | 'svg' | 'pdf' | 'unknown';
 /** Formatos que el navegador decodifica y se convierten a WebP. GIF queda fuera por decisión del proceso. */
@@ -73,7 +85,8 @@ export function captureFileFromClipboard(data: ClipboardLike | null | undefined,
 }
 
 /**
- * Recodifica la imagen en un canvas y la entrega como WebP (más liviano para subir y guardar).
+ * Recodifica la imagen en un canvas, la reduce a CAPTURE_MAX_SIDE por lado y la entrega como WebP
+ * (más liviana para subir y guardar; varios monitores suben a la vez).
  * Si el navegador no sabe codificar WebP (Safari antiguo), entrega PNG y el servidor lo convierte.
  * El servidor vuelve a decodificar y guarda siempre WebP, así que esto no reemplaza su validación.
  */
@@ -85,13 +98,17 @@ export async function toCaptureImage(file: File): Promise<File> {
   try { bitmap = await createImageBitmap(file); }
   catch { throw new Error('No se pudo leer la imagen: el archivo está dañado o incompleto.'); }
   try {
-    if (bitmap.width > CAPTURE_MAX_SIDE || bitmap.height > CAPTURE_MAX_SIDE) throw new Error(`La imagen debe tener como máximo ${CAPTURE_MAX_SIDE} px por eje.`);
+    if (bitmap.width > CAPTURE_MAX_INPUT_SIDE || bitmap.height > CAPTURE_MAX_INPUT_SIDE) throw new Error(`La imagen debe tener como máximo ${CAPTURE_MAX_INPUT_SIDE} px por eje.`);
+    const size = captureSize(bitmap.width, bitmap.height);
     const canvas = document.createElement('canvas');
-    canvas.width = bitmap.width; canvas.height = bitmap.height;
+    canvas.width = size.width; canvas.height = size.height;
     const context = canvas.getContext('2d');
     if (!context) throw new Error('El navegador no pudo preparar la imagen.');
-    context.drawImage(bitmap, 0, 0);
-    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', CAPTURE_WEBP_QUALITY));
+    context.imageSmoothingEnabled = true; context.imageSmoothingQuality = 'high';
+    context.drawImage(bitmap, 0, 0, size.width, size.height);
+    const encode = (quality: number) => new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', quality));
+    let blob = await encode(CAPTURE_WEBP_QUALITY);
+    if (blob?.type === 'image/webp' && blob.size > CAPTURE_TARGET_BYTES) blob = (await encode(CAPTURE_WEBP_FALLBACK_QUALITY)) ?? blob;
     if (!blob) throw new Error('El navegador no pudo convertir la imagen.');
     if (blob.size > CAPTURE_MAX_BYTES) throw new Error('La imagen convertida supera 10 MiB. Recorta la captura o reduce su tamaño.');
     const webp = blob.type === 'image/webp';

@@ -175,7 +175,7 @@ const REJECTED = [
   ['texto renombrado', Buffer.from('esto no es una imagen'), 'nota.png', 'image/png', /no es una imagen/],
   ['archivo vacío', Buffer.alloc(0), 'vacia.png', 'image/png', /no es una imagen/],
   ['PNG truncado (descarga incompleta)', png().subarray(0, 40), 'cortada.png', 'image/png', /dañado o incompleto/],
-  ['PNG de 4097 px de ancho', png({ width: 4097, height: 1, color: 0 }), 'ancha.png', 'image/png', /4096 px/],
+  ['PNG de 8193 px de ancho', png({ width: 8193, height: 1, color: 0 }), 'ancha.png', 'image/png', /8192 px/],
 ];
 for (const [label, bytes, name, type, message] of REJECTED)
   test(`${label}: se rechaza con un mensaje claro`, async () => {
@@ -202,4 +202,29 @@ test('si la imagen convertida supera 10 MiB se rechaza (codificador simulado)', 
   }, [...png()]);
   assert.equal(result.ok, false);
   assert.match(result.error, /10 MiB/);
+});
+
+test('una captura grande se reduce a 1920 px por lado y conserva la proporción', async () => {
+  assertWebp(await fromCanvas('image/png', 'pantalla 4k.png', 'image/png', 3840, 2160), { name: 'pantalla 4k.webp', dims: [1920, 1080] });
+  assertWebp(await fromCanvas('image/jpeg', 'vertical.jpg', 'image/jpeg', 1500, 3000), { name: 'vertical.webp', dims: [960, 1920] });
+});
+
+test('una foto de más de 4096 px ya no se rechaza: se reduce', async () => {
+  assertWebp(await convert(png({ width: 5000, height: 1, color: 0 }), 'panoramica.png', 'image/png'), { name: 'panoramica.webp', dims: [1920, 1] });
+});
+
+test('una captura Full HD con ruido (peor caso) queda muy por debajo del límite', async () => {
+  const result = await fromCanvas('image/png', 'ruido.png', 'image/png', 2560, 1440, true);
+  assertWebp(result, { name: 'ruido.webp', dims: [1920, 1080] });
+  assert.ok(result.bytes.length < 3 * 1024 * 1024, `pesa ${result.bytes.length} bytes`);
+});
+
+test('si la primera codificación supera el objetivo se recodifica con menor calidad', async () => {
+  const qualities = await page.evaluate(async bytes => {
+    const original = HTMLCanvasElement.prototype.toBlob, seen = [];
+    HTMLCanvasElement.prototype.toBlob = (cb, type, quality) => { seen.push(quality); cb(new Blob([new Uint8Array(quality > 0.75 ? 900 * 1024 : 100)], { type: 'image/webp' })); };
+    try { const out = await Cap.toCaptureImage(window.fromBytes(bytes, 'pesada.png', 'image/png')); return { seen, type: out.type, size: out.size }; }
+    finally { HTMLCanvasElement.prototype.toBlob = original; }
+  }, [...png()]);
+  assert.deepEqual(qualities, { seen: [0.82, 0.7], type: 'image/webp', size: 100 });
 });
